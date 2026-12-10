@@ -63,7 +63,7 @@ Download prebuilt packages from [GitHub Releases](https://github.com/framrt/Feat
 
 - **Debian / Ubuntu / Mint**: `sudo apt install ./feathertex_*.deb`
 - **Arch Linux**: `cd packaging/arch && makepkg -si` *(recommended packages: `texlive-basic`, `texlive-latexrecommended`, `texlive-bibtexextra`, `biber`, `poppler-glib`, `cairo`, `hunspell`)*
-- **Windows**: Extract `feathertex-*-windows-x86_64.zip` and run `feathertex.exe` *(requires **MiKTeX** or **TeX Live** and **Poppler** on `PATH`; if SmartScreen prompts on first launch, click **More info → Run anyway**).*
+- **Windows Installer (recommended)**: Download and run `feathertex-*-windows-x86_64-setup.exe` (installs FeatherTex, adds Start Menu shortcuts & `.tex` file associations, and lets you delete the downloaded installer afterwards). Or extract `feathertex-*-windows-x86_64.zip` and run `Install-FeatherTex.cmd` *(requires **MiKTeX** or **TeX Live** and **Poppler** on `PATH`; if SmartScreen prompts while unsigned, click **More info → Run anyway**).*
 
 **Build from Source**
 ```bash

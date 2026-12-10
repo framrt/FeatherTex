@@ -902,6 +902,7 @@ pub struct UpdateInfo {
     pub deb_url: Option<String>,
     pub linux_bin_url: Option<String>,
     pub win_zip_url: Option<String>,
+    pub win_setup_url: Option<String>,
 }
 
 fn parse_semver_tuple(raw: &str) -> Option<(u32, u32, u32)> {
@@ -945,10 +946,18 @@ fn extract_json_string_field(json: &str, key: &str) -> Option<String> {
     None
 }
 
-fn extract_release_asset_urls(json: &str) -> (Option<String>, Option<String>, Option<String>) {
+fn extract_release_asset_urls(
+    json: &str,
+) -> (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+) {
     let mut deb_url = None;
     let mut linux_bin_url = None;
     let mut win_zip_url = None;
+    let mut win_setup_url = None;
 
     let needle = "\"browser_download_url\"";
     let mut rest = json;
@@ -987,10 +996,15 @@ fn extract_release_asset_urls(json: &str) -> (Option<String>, Option<String>, Op
             linux_bin_url = Some(url);
         } else if lower.contains("windows") && lower.ends_with(".zip") && win_zip_url.is_none() {
             win_zip_url = Some(url);
+        } else if lower.contains("windows")
+            && (lower.ends_with("-setup.exe") || lower.ends_with("setup.exe"))
+            && win_setup_url.is_none()
+        {
+            win_setup_url = Some(url);
         }
     }
 
-    (deb_url, linux_bin_url, win_zip_url)
+    (deb_url, linux_bin_url, win_zip_url, win_setup_url)
 }
 
 pub async fn check_for_update() -> Option<UpdateInfo> {
@@ -1021,7 +1035,9 @@ pub async fn check_for_update() -> Option<UpdateInfo> {
     let stdout_bytes = match curl_out {
         Ok(o) if o.status.success() && !o.stdout.is_empty() => o.stdout,
         _ => {
-            let wget_out = Command::new("wget")
+            let mut wget_cmd = Command::new("wget");
+            crate::compiler::hide_console_window(&mut wget_cmd);
+            let wget_res = wget_cmd
                 .kill_on_drop(true)
                 .args([
                     "-q",
@@ -1035,12 +1051,35 @@ pub async fn check_for_update() -> Option<UpdateInfo> {
                     url,
                 ])
                 .output()
-                .await
-                .ok()?;
-            if !wget_out.status.success() {
-                return None;
+                .await;
+            match wget_res {
+                Ok(out) if out.status.success() && !out.stdout.is_empty() => out.stdout,
+                _ => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let escaped_url = url.replace('\'', "''");
+                        let ps_script = format!(
+                            "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 6 -Headers @{{Accept='application/vnd.github+json'; 'User-Agent'='FeatherTex'}} -Uri '{escaped_url}').Content"
+                        );
+                        let mut ps_cmd = Command::new("powershell");
+                        crate::compiler::hide_console_window(&mut ps_cmd);
+                        let ps_out = ps_cmd
+                            .kill_on_drop(true)
+                            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                            .output()
+                            .await
+                            .ok()?;
+                        if !ps_out.status.success() || ps_out.stdout.is_empty() {
+                            return None;
+                        }
+                        ps_out.stdout
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        return None;
+                    }
+                }
             }
-            wget_out.stdout
         }
     };
 
@@ -1053,7 +1092,7 @@ pub async fn check_for_update() -> Option<UpdateInfo> {
     let html_url = extract_json_string_field(&body, "html_url")
         .filter(|u| u.starts_with("https://github.com/"))
         .unwrap_or_else(|| "https://github.com/framrt/FeatherTex/releases/latest".to_string());
-    let (deb_url, linux_bin_url, win_zip_url) = extract_release_asset_urls(&body);
+    let (deb_url, linux_bin_url, win_zip_url, win_setup_url) = extract_release_asset_urls(&body);
 
     Some(UpdateInfo {
         version,
@@ -1061,6 +1100,7 @@ pub async fn check_for_update() -> Option<UpdateInfo> {
         deb_url,
         linux_bin_url,
         win_zip_url,
+        win_setup_url,
     })
 }
 
@@ -1091,7 +1131,9 @@ async fn download_https_to_file(url: &str, dest: &Path) -> Result<(), String> {
     match curl_res {
         Ok(out) if out.status.success() => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let wget_out = Command::new("wget")
+            let mut wget_cmd = Command::new("wget");
+            crate::compiler::hide_console_window(&mut wget_cmd);
+            let wget_res = wget_cmd
                 .kill_on_drop(true)
                 .args([
                     "-q",
@@ -1104,13 +1146,41 @@ async fn download_https_to_file(url: &str, dest: &Path) -> Result<(), String> {
                 .arg("--")
                 .arg(url)
                 .output()
-                .await
-                .map_err(|we| format!("Neither curl nor wget is available to download: {we}"))?;
-            if !wget_out.status.success() {
-                let stderr = String::from_utf8_lossy(&wget_out.stderr);
-                return Err(format!("Download failed (wget): {}", stderr.trim()));
+                .await;
+            match wget_res {
+                Ok(wget_out) if wget_out.status.success() => Ok(()),
+                Ok(wget_out) => {
+                    let stderr = String::from_utf8_lossy(&wget_out.stderr);
+                    Err(format!("Download failed (wget): {}", stderr.trim()))
+                }
+                Err(_we) => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let escaped_url = url.replace('\'', "''");
+                        let escaped_dest = dest.display().to_string().replace('\'', "''");
+                        let ps_script = format!(
+                            "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Headers @{{'User-Agent'='FeatherTex'}} -Uri '{escaped_url}' -OutFile '{escaped_dest}'"
+                        );
+                        let mut ps_cmd = Command::new("powershell");
+                        crate::compiler::hide_console_window(&mut ps_cmd);
+                        let ps_out = ps_cmd
+                            .kill_on_drop(true)
+                            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                            .output()
+                            .await
+                            .map_err(|pe| format!("Neither curl, wget, nor PowerShell could download update: {pe}"))?;
+                        if !ps_out.status.success() {
+                            let stderr = String::from_utf8_lossy(&ps_out.stderr);
+                            return Err(format!("Download failed (PowerShell): {}", stderr.trim()));
+                        }
+                        Ok(())
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        Err("Neither curl nor wget is available to download update.".to_string())
+                    }
+                }
             }
-            Ok(())
         }
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -1310,10 +1380,6 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
 
     #[cfg(target_os = "windows")]
     {
-        let zip_url = info
-            .win_zip_url
-            .as_deref()
-            .ok_or_else(|| "No Windows package found in the Release.".to_string())?;
         let current_exe = std::env::current_exe()
             .map_err(|e| format!("Failed to locate feathertex.exe: {e}"))?;
         let stage_dir =
@@ -1322,6 +1388,40 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
         tokio::fs::create_dir_all(&stage_dir)
             .await
             .map_err(|e| format!("Failed to create temporary directory: {e}"))?;
+
+        let is_inno_install = current_exe
+            .parent()
+            .is_some_and(|dir| dir.join("unins000.exe").is_file());
+
+        if is_inno_install {
+            if let Some(setup_url) = info.win_setup_url.as_deref() {
+                let setup_path = stage_dir.join("feathertex-setup.exe");
+                download_https_to_file(setup_url, &setup_path).await?;
+                let setup_str = setup_path.display().to_string().replace('\'', "''");
+                let cur_exe_str = current_exe.display().to_string().replace('\'', "''");
+                let install_script = format!(
+                    "Start-Sleep -Seconds 2; Unblock-File -LiteralPath '{setup_str}' -ErrorAction SilentlyContinue; Start-Process -FilePath '{setup_str}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait; Remove-Item -LiteralPath '{setup_str}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{cur_exe_str}'"
+                );
+                let mut setup_cmd = std::process::Command::new("powershell");
+                crate::compiler::hide_std_console_window(&mut setup_cmd);
+                setup_cmd
+                    .args([
+                        "-NoProfile",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        &install_script,
+                    ])
+                    .spawn()
+                    .map_err(|e| format!("Failed to launch update installer: {e}"))?;
+                return Ok(info.version);
+            }
+        }
+
+        let zip_url = info
+            .win_zip_url
+            .as_deref()
+            .ok_or_else(|| "No Windows package found in the Release.".to_string())?;
         let zip_path = stage_dir.join("update.zip");
         download_https_to_file(zip_url, &zip_path).await?;
 
@@ -1474,16 +1574,17 @@ It doesn't fail when we’re testing Banach's theorem or Un'ipotesi in l’insie
         assert!(!is_newer_version("v0.1.2", "0.1.2"));
         assert!(!is_newer_version("v0.1.1", "0.1.2"));
 
-        let sample = r#"{"tag_name": "v0.2.0", "html_url": "https://github.com/framrt/FeatherTex/releases/tag/v0.2.0", "assets": [{"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex_0.2.0_amd64.deb"}, {"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex-linux-x86_64"}, {"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex-0.2.0-windows-x86_64.zip"}]}"#;
+        let sample = r#"{"tag_name": "v0.2.0", "html_url": "https://github.com/framrt/FeatherTex/releases/tag/v0.2.0", "assets": [{"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex_0.2.0_amd64.deb"}, {"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex-linux-x86_64"}, {"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex-0.2.0-windows-x86_64.zip"}, {"browser_download_url": "https://github.com/framrt/FeatherTex/releases/download/v0.2.0/feathertex-0.2.0-windows-x86_64-setup.exe"}]}"#;
         assert_eq!(extract_json_string_field(sample, "tag_name").as_deref(), Some("v0.2.0"));
         assert_eq!(
             extract_json_string_field(sample, "html_url").as_deref(),
             Some("https://github.com/framrt/FeatherTex/releases/tag/v0.2.0")
         );
-        let (deb, bin, win) = extract_release_asset_urls(sample);
+        let (deb, bin, win_zip, win_setup) = extract_release_asset_urls(sample);
         assert!(deb.unwrap().ends_with(".deb"));
         assert!(bin.unwrap().ends_with("feathertex-linux-x86_64"));
-        assert!(win.unwrap().ends_with(".zip"));
+        assert!(win_zip.unwrap().ends_with(".zip"));
+        assert!(win_setup.unwrap().ends_with("-setup.exe"));
     }
 }
 
