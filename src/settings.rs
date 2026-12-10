@@ -17,7 +17,7 @@ impl Default for UserSettings {
             dark_mode: false,
             editor_font_size: 16.0,
             auto_close: true,
-            live_compile: true,
+            live_compile: !cfg!(target_os = "windows"),
             pdf_magnifier: false,
             spell_lang: "en_US".to_string(),
         }

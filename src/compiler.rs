@@ -5,7 +5,16 @@ use crate::recipes::{
 use crate::symbols::MATH_LIBRARIES;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliPdfRenderer {
+    Pdftocairo,
+    Pdftoppm,
+}
+
+static CLI_PDF_RENDERER: OnceLock<CliPdfRenderer> = OnceLock::new();
 use tokio::process::Command;
 use tokio::task::JoinSet;
 
@@ -2357,9 +2366,14 @@ async fn render_pages_parallel(
         }
     }
 
+    const MAX_CONCURRENT_CLI_RENDERS: usize = if cfg!(target_os = "windows") { 2 } else { 4 };
     let mut set = JoinSet::new();
+    let mut pending = pages.into_iter();
 
-    for page_num in pages {
+    for _ in 0..MAX_CONCURRENT_CLI_RENDERS {
+        let Some(page_num) = pending.next() else {
+            break;
+        };
         let pdf_owned = pdf_path.clone();
         set.spawn(async move {
             render_single_page(pdf_owned, page_num, target_width_px, target_height_px).await
@@ -2372,6 +2386,12 @@ async fn render_pages_parallel(
             Ok(Ok(page)) => out.push(page),
             Ok(Err(e)) => return Err(e),
             Err(e) => return Err(format!("PDF rendering worker error: {e}")),
+        }
+        if let Some(page_num) = pending.next() {
+            let pdf_owned = pdf_path.clone();
+            set.spawn(async move {
+                render_single_page(pdf_owned, page_num, target_width_px, target_height_px).await
+            });
         }
     }
 
@@ -2394,31 +2414,40 @@ async fn render_single_page(
     // Primary: `pdftocairo -png -singlefile` (Cairo + FreeType, exact physical pixels,
     // zero temp files). Note: intentionally uses default Cairo antialiasing (never `-antialias best`,
     // which triggers a Poppler/Cairo bug on Type 1 `cm-super` fonts).
-    let mut cairo_cmd = Command::new("pdftocairo");
-    hide_console_window(&mut cairo_cmd);
-    if let Ok(output) = cairo_cmd
-        .args([
-            "-png",
-            "-singlefile",
-            "-scale-to-x",
-            &w_str,
-            "-scale-to-y",
-            &h_str,
-            "-f",
-            &p_str,
-            "-l",
-            &p_str,
-        ])
-        .arg(&pdf_path)
-        .arg("-")
-        .output()
-        .await
-    {
-        if output.status.success() && output.stdout.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Ok(RenderedPage {
-                page_number,
-                data: RenderedPageData::Png(output.stdout),
-            });
+    if CLI_PDF_RENDERER.get().copied() != Some(CliPdfRenderer::Pdftoppm) {
+        let mut cairo_cmd = Command::new("pdftocairo");
+        hide_console_window(&mut cairo_cmd);
+        match cairo_cmd
+            .args([
+                "-png",
+                "-singlefile",
+                "-scale-to-x",
+                &w_str,
+                "-scale-to-y",
+                &h_str,
+                "-f",
+                &p_str,
+                "-l",
+                &p_str,
+            ])
+            .arg(&pdf_path)
+            .arg("-")
+            .output()
+            .await
+        {
+            Ok(output)
+                if output.status.success() && output.stdout.starts_with(b"\x89PNG\r\n\x1a\n") =>
+            {
+                let _ = CLI_PDF_RENDERER.set(CliPdfRenderer::Pdftocairo);
+                return Ok(RenderedPage {
+                    page_number,
+                    data: RenderedPageData::Png(output.stdout),
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let _ = CLI_PDF_RENDERER.set(CliPdfRenderer::Pdftoppm);
+            }
+            _ => {}
         }
     }
 
@@ -2484,6 +2513,7 @@ async fn render_single_page(
         ));
     }
 
+    let _ = CLI_PDF_RENDERER.set(CliPdfRenderer::Pdftoppm);
     let (width, height, bytes) = parse_ppm_p6_to_rgba(&output.stdout, false)?;
     Ok(RenderedPage {
         page_number,

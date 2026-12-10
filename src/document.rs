@@ -122,6 +122,7 @@ impl Document {
         self.is_dirty = true;
         self.last_typing_undo_at = None;
         self.last_typing_line = None;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
         true
     }
@@ -141,6 +142,7 @@ impl Document {
         self.is_dirty = true;
         self.last_typing_undo_at = None;
         self.last_typing_line = None;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
         true
     }
@@ -154,6 +156,7 @@ impl Document {
         self.content
             .perform(text_editor::Action::Edit(text_editor::Edit::Delete));
         self.is_dirty = true;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
         Some(sel)
     }
@@ -183,7 +186,6 @@ impl Document {
         }
     }
     fn rebuild_caches(&mut self) {
-        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         let mut max_cols = 0usize;
         let mut packages = HashSet::new();
         let mut user_cmds = HashSet::new();
@@ -197,6 +199,9 @@ impl Document {
             extract_user_commands_from_line(&line, &mut user_cmds);
         }
 
+        if user_cmds != *self.cached_user_commands {
+            self.highlight_revision = self.highlight_revision.wrapping_add(1);
+        }
         self.cached_max_line_cols = max_cols;
         self.cached_packages = packages;
         self.cached_user_commands = Arc::new(user_cmds);
@@ -278,6 +283,7 @@ impl Document {
         }
 
         if is_paste {
+            self.highlight_revision = self.highlight_revision.wrapping_add(1);
             self.rebuild_caches();
         } else {
             self.refresh_cache_after_edit(prev_lines, edited_line);
@@ -840,6 +846,7 @@ impl Document {
                 .perform(text_editor::Action::Move(text_editor::Motion::Right));
         }
         self.is_dirty = true;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
     }
 
@@ -851,6 +858,7 @@ impl Document {
         self.redo_stack.clear();
         self.last_typing_undo_at = None;
         self.last_typing_line = None;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
     }
 

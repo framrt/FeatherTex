@@ -311,6 +311,9 @@ pub struct App {
     pub update_installed_version: Option<String>,
     spell_rev: u64,
     spell_unavailable_lang: Option<String>,
+    spell_task_handle: Option<iced::task::Handle>,
+    outline_rev: u64,
+    outline_task_handle: Option<iced::task::Handle>,
 }
 
 impl Default for App {
@@ -330,7 +333,7 @@ impl Default for App {
             new_recipe_steps: Vec::new(),
             status: "Ready".to_string(),
             is_compiling: false,
-            live_compile: true,
+            live_compile: !cfg!(target_os = "windows"),
             is_live_compiling: false,
             live_revision: 0,
             live_in_flight_hash: None,
@@ -418,6 +421,9 @@ impl Default for App {
             update_installed_version: None,
             spell_rev: 0,
             spell_unavailable_lang: None,
+            spell_task_handle: None,
+            outline_rev: 0,
+            outline_task_handle: None,
         }
     }
 }
@@ -602,13 +608,15 @@ pub enum Message {
     SavePdfAs,
     PdfExported(Result<PathBuf, String>),
     AutoSpellcheckFinished(u64, u64, String, SpellCheckOutcome),
+    OutlineRefreshDebounced(u64),
     CopyText(String),
     LogViewerAction(text_editor::Action),
     CopyLogSelection,
 }
 
-fn write_wl_clipboard_bg(text: String) {
+fn write_wl_clipboard_bg(_text: String) {
     // Fallback for Wayland / KDE Plasma 6 where `smithay-clipboard` can be unavailable.
+    #[cfg(target_os = "linux")]
     std::thread::spawn(move || {
         use std::io::Write;
         use std::process::{Command, Stdio};
@@ -619,7 +627,7 @@ fn write_wl_clipboard_bg(text: String) {
             .spawn()
         {
             if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
+                let _ = stdin.write_all(_text.as_bytes());
             }
             let _ = child.wait();
         }
@@ -627,14 +635,21 @@ fn write_wl_clipboard_bg(text: String) {
 }
 
 async fn read_wl_clipboard() -> Option<String> {
-    let out = tokio::process::Command::new("wl-paste")
-        .arg("--no-newline")
-        .output()
-        .await
-        .ok()?;
-    if out.status.success() {
-        String::from_utf8(out.stdout).ok()
-    } else {
+    #[cfg(target_os = "linux")]
+    {
+        let out = tokio::process::Command::new("wl-paste")
+            .arg("--no-newline")
+            .output()
+            .await
+            .ok()?;
+        if out.status.success() {
+            String::from_utf8(out.stdout).ok()
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
         None
     }
 }
@@ -834,7 +849,32 @@ impl App {
         }
     }
 
+    fn schedule_outline_refresh(&mut self, debounce_ms: u64) -> Task<Message> {
+        if let Some(handle) = self.outline_task_handle.take() {
+            handle.abort();
+        }
+        if !self.show_outline {
+            return Task::none();
+        }
+        self.outline_rev = self.outline_rev.wrapping_add(1);
+        let rev = self.outline_rev;
+        let (task, handle) = Task::perform(
+            async move {
+                if debounce_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(debounce_ms)).await;
+                }
+            },
+            move |_| Message::OutlineRefreshDebounced(rev),
+        )
+        .abortable();
+        self.outline_task_handle = Some(handle);
+        task
+    }
+
     fn schedule_auto_spellcheck(&mut self, debounce_ms: u64) -> Task<Message> {
+        if let Some(handle) = self.spell_task_handle.take() {
+            handle.abort();
+        }
         if self.screen != Screen::Editor {
             return Task::none();
         }
@@ -847,7 +887,7 @@ impl App {
         let tab = self.tab();
         let tab_id = tab.id;
         let source = tab.doc.text();
-        Task::perform(
+        let (task, handle) = Task::perform(
             async move {
                 if debounce_ms > 0 {
                     tokio::time::sleep(std::time::Duration::from_millis(debounce_ms)).await;
@@ -857,6 +897,9 @@ impl App {
             },
             move |(lang_res, out)| Message::AutoSpellcheckFinished(tab_id, rev, lang_res, out),
         )
+        .abortable();
+        self.spell_task_handle = Some(handle);
+        task
     }
 
     fn reset_gpu_pdf_cache(&mut self) {
@@ -1090,7 +1133,12 @@ impl App {
         if !self.recipe_config.active_recipe().is_fast_single_pdflatex() {
             return false;
         }
-        let magic = recipes::parse_magic_comments(&self.tab().doc.text());
+        let mut header = String::new();
+        for line in self.tab().doc.content.lines().take(25) {
+            header.push_str(&line);
+            header.push('\n');
+        }
+        let magic = recipes::parse_magic_comments(&header);
         if magic.root.is_some() || magic.bib_program.is_some() {
             return false;
         }
@@ -1297,6 +1345,12 @@ impl App {
             return Task::none();
         }
         self.cancel_live_compile();
+        if let Some(handle) = self.spell_task_handle.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.outline_task_handle.take() {
+            handle.abort();
+        }
         self.editor_dragging = false;
         self.editor_drag_local = None;
         let target = index.min(self.tabs.len() - 1);
@@ -1520,11 +1574,18 @@ impl App {
         let fit_w = ui::pdf_fit_base_width(self);
         let (logical_w, logical_h) =
             ui::pdf_page_dimensions(fit_w, self.pdf_zoom, self.tab().pdf_aspect_ratio);
-        // 2x supersampling keeps thin vector strokes (TikZ, tikz-cd arrows, subscripts)
-        // sharp both in the main view and inside the interactive PDF magnifier.
-        let render_scale = (self.window_scale_factor * 2.0).max(2.0);
-        let phys_w = (logical_w * render_scale).round().clamp(240.0, 3600.0) as u32;
-        let phys_h = (logical_h * render_scale).round().clamp(240.0, 4800.0) as u32;
+        let (render_scale, max_w, max_h) = if cfg!(target_os = "windows") {
+            let scale = (self.window_scale_factor * 1.25).clamp(1.25, 2.0);
+            if self.pdf_zoom <= 1.25 {
+                (scale, 1800.0_f32, 2500.0_f32)
+            } else {
+                (scale, 2400.0_f32, 3400.0_f32)
+            }
+        } else {
+            ((self.window_scale_factor * 2.0).max(2.0), 3600.0_f32, 4800.0_f32)
+        };
+        let phys_w = (logical_w * render_scale).round().clamp(240.0, max_w) as u32;
+        let phys_h = (logical_h * render_scale).round().clamp(240.0, max_h) as u32;
         (phys_w, phys_h)
     }
 
@@ -1918,6 +1979,12 @@ impl App {
                 Task::none()
             }
             Message::GoHome => {
+                if let Some(handle) = self.spell_task_handle.take() {
+                    handle.abort();
+                }
+                if let Some(handle) = self.outline_task_handle.take() {
+                    handle.abort();
+                }
                 self.screen = Screen::Welcome;
                 self.suggestions.clear();
                 self.selected_suggestion = 0;
@@ -3324,16 +3391,24 @@ impl App {
                         Task::none()
                     };
                 if is_edit {
-                    self.refresh_outline();
+                    let outline_task = self.schedule_outline_refresh(450);
                     if self.show_find_bar {
                         let _ = self.refresh_find_state(false);
                     }
-                    let live_task = self.schedule_live_compile(650, false);
-                    let spell_task = self.schedule_auto_spellcheck(900);
-                    Task::batch([scroll_task, live_task, spell_task])
+                    let live_debounce = if cfg!(target_os = "windows") { 1600 } else { 650 };
+                    let spell_debounce = if cfg!(target_os = "windows") { 1400 } else { 900 };
+                    let live_task = self.schedule_live_compile(live_debounce, false);
+                    let spell_task = self.schedule_auto_spellcheck(spell_debounce);
+                    Task::batch([scroll_task, outline_task, live_task, spell_task])
                 } else {
                     scroll_task
                 }
+            }
+            Message::OutlineRefreshDebounced(rev) => {
+                if rev == self.outline_rev && self.show_outline {
+                    self.refresh_outline();
+                }
+                Task::none()
             }
             Message::EditorDragMoved { local, viewport } => {
                 if !self.editor_dragging {
@@ -4148,14 +4223,21 @@ impl App {
                 page_height,
             } => {
                 if self.pdf_magnifier_enabled {
-                    self.pdf_magnifier_hover = Some(PdfMagnifierHover {
-                        page,
-                        x_ratio,
-                        y_ratio,
-                        window_pos,
-                        page_width,
-                        page_height,
+                    let unchanged = self.pdf_magnifier_hover.is_some_and(|prev| {
+                        prev.page == page
+                            && (window_pos.x - prev.window_pos.x).abs() < 1.5
+                            && (window_pos.y - prev.window_pos.y).abs() < 1.5
                     });
+                    if !unchanged {
+                        self.pdf_magnifier_hover = Some(PdfMagnifierHover {
+                            page,
+                            x_ratio,
+                            y_ratio,
+                            window_pos,
+                            page_width,
+                            page_height,
+                        });
+                    }
                 }
                 Task::none()
             }
