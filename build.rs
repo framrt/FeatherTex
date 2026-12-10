@@ -5,6 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=FEATHERTEX_VERSION");
     println!("cargo:rerun-if-changed=assets/feathertex.rc");
+    println!("cargo:rerun-if-changed=assets/feathertex.manifest");
     println!("cargo:rerun-if-changed=assets/feathertex.ico");
     println!("cargo:rerun-if-changed=assets/icon_64.rgba");
     println!("cargo:rerun-if-changed=assets/feathertex-256.png");
@@ -22,13 +23,65 @@ fn main() {
         return;
     }
 
+    let manifest_dir = PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"),
+    );
+    let assets_dir = manifest_dir.join("assets");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    let gen_rc_path = out_dir.join("feathertex_gen.rc");
     let res_path = out_dir.join("feathertex.res");
 
+    let ver_core = app_version.split(['-', '+']).next().unwrap_or("0.1.0");
+    let mut ver_parts = ver_core
+        .split('.')
+        .filter_map(|p| p.parse::<u16>().ok());
+    let v_maj = ver_parts.next().unwrap_or(0);
+    let v_min = ver_parts.next().unwrap_or(1);
+    let v_pat = ver_parts.next().unwrap_or(0);
+    let ver_comma = format!("{v_maj},{v_min},{v_pat},0");
+    let ver_escaped = app_version.replace('"', "");
+
+    let rc_content = format!(
+        "1 ICON \"feathertex.ico\"\n\
+1 24 \"feathertex.manifest\"\n\
+\n\
+1 VERSIONINFO\n\
+FILEVERSION {ver_comma}\n\
+PRODUCTVERSION {ver_comma}\n\
+FILEFLAGSMASK 0x3fL\n\
+FILEFLAGS 0x0L\n\
+FILEOS 0x40004L\n\
+FILETYPE 0x1L\n\
+FILESUBTYPE 0x0L\n\
+BEGIN\n\
+  BLOCK \"StringFileInfo\"\n\
+  BEGIN\n\
+    BLOCK \"040904b0\"\n\
+    BEGIN\n\
+      VALUE \"CompanyName\", \"framrt\"\n\
+      VALUE \"FileDescription\", \"FeatherTex - Fast LaTeX Editor\"\n\
+      VALUE \"FileVersion\", \"{ver_escaped}\"\n\
+      VALUE \"InternalName\", \"feathertex\"\n\
+      VALUE \"LegalCopyright\", \"GPL-3.0-or-later\"\n\
+      VALUE \"OriginalFilename\", \"feathertex.exe\"\n\
+      VALUE \"ProductName\", \"FeatherTex\"\n\
+      VALUE \"ProductVersion\", \"{ver_escaped}\"\n\
+    END\n\
+  END\n\
+  BLOCK \"VarFileInfo\"\n\
+  BEGIN\n\
+    VALUE \"Translation\", 0x409, 1200\n\
+  END\n\
+END\n"
+    );
+    std::fs::write(&gen_rc_path, rc_content).expect("write generated Windows .rc");
+
     let rc_ok = Command::new("rc.exe")
-        .args(["/nologo", "/fo"])
+        .args(["/nologo", "/I"])
+        .arg(&assets_dir)
+        .arg("/fo")
         .arg(&res_path)
-        .arg("assets/feathertex.rc")
+        .arg(&gen_rc_path)
         .status()
         .is_ok_and(|s| s.success());
 
@@ -37,7 +90,10 @@ fn main() {
     } else {
         let obj_path = out_dir.join("feathertex_res.o");
         let ok = Command::new("windres")
-            .args(["assets/feathertex.rc", "-O", "coff", "-o"])
+            .arg("-I")
+            .arg(&assets_dir)
+            .arg(&gen_rc_path)
+            .args(["-O", "coff", "-o"])
             .arg(&obj_path)
             .status()
             .is_ok_and(|s| s.success());
@@ -50,6 +106,6 @@ fn main() {
     if rc_ok {
         println!("cargo:rustc-link-arg-bins={}", res_path.display());
     } else if !windres_ok {
-        println!("cargo:warning=Could not embed Windows .ico resource (rc.exe/windres not found)");
+        println!("cargo:warning=Could not embed Windows .ico/manifest/versioninfo (rc.exe/windres not found)");
     }
 }

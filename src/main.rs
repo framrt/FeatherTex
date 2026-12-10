@@ -1,5 +1,8 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod compiler;
 mod document;
+mod instance;
 mod matcher;
 #[cfg(target_os = "linux")]
 mod poppler_ffi;
@@ -48,7 +51,37 @@ pub struct PdfMagnifierHover {
 /// Keeps GPU VRAM small and prevents `iced_wgpu` O(N^2) texture-array reallocations.
 const MAX_CACHED_PDF_PAGES: usize = 12;
 
+fn collect_cli_file_args() -> Vec<PathBuf> {
+    let cwd = std::env::current_dir().ok();
+    let mut paths = Vec::new();
+    for raw_arg in std::env::args_os().skip(1) {
+        if raw_arg.to_string_lossy().starts_with('-') {
+            continue;
+        }
+        let raw_path = PathBuf::from(&raw_arg);
+        let candidate = if raw_path.is_absolute() {
+            raw_path
+        } else if let Some(ref base) = cwd {
+            base.join(raw_path)
+        } else {
+            raw_path
+        };
+        if candidate.is_file() {
+            paths.push(candidate);
+            if paths.len() >= 16 {
+                break;
+            }
+        }
+    }
+    paths
+}
+
 pub fn main() -> iced::Result {
+    let cli_paths = collect_cli_file_args();
+    if !cli_paths.is_empty() && instance::try_forward_to_running_instance(&cli_paths) {
+        return Ok(());
+    }
+
     let icon = window::icon::from_rgba(
         include_bytes!("../assets/icon_64.rgba").to_vec(),
         64,
@@ -535,6 +568,8 @@ pub enum Message {
     New,
     Open,
     OpenRecent(PathBuf),
+    ExternalFilesOpened(Vec<PathBuf>),
+    ProjectMasterAutoOpened(Result<(PathBuf, String), String>),
     FileOpened(Result<(PathBuf, String), String>),
     Save,
     FileSaved(u64, Result<PathBuf, String>),
@@ -661,29 +696,12 @@ impl App {
         app.spell_lang = saved.spell_lang;
         app.persist_settings_enabled = true;
 
-        let cwd = std::env::current_dir().ok();
         let mut cli_open_tasks = Vec::new();
-        for raw_arg in std::env::args_os().skip(1) {
-            if raw_arg.to_string_lossy().starts_with('-') {
-                continue;
-            }
-            let raw_path = PathBuf::from(&raw_arg);
-            let candidate = if raw_path.is_absolute() {
-                raw_path
-            } else if let Some(ref base) = cwd {
-                base.join(raw_path)
-            } else {
-                raw_path
-            };
-            if candidate.is_file() {
-                cli_open_tasks.push(Task::perform(
-                    document::read_file(candidate),
-                    Message::FileOpened,
-                ));
-                if cli_open_tasks.len() >= 16 {
-                    break;
-                }
-            }
+        for candidate in collect_cli_file_args() {
+            cli_open_tasks.push(Task::perform(
+                document::read_file(candidate),
+                Message::FileOpened,
+            ));
         }
         if !cli_open_tasks.is_empty() {
             app.screen = Screen::Editor;
@@ -882,27 +900,28 @@ impl App {
                 }
             }
         }
-        let master = self.master_tex_path.as_ref()?;
-        if !master.is_file() {
-            return None;
-        }
-        let Some(master_dir) = master.parent() else {
-            return Some(master.clone());
-        };
-        match tab.doc.path.as_deref() {
-            None => Some(master.clone()),
-            Some(cur_p) => {
-                let canon_master_dir =
-                    std::fs::canonicalize(master_dir).unwrap_or_else(|_| master_dir.to_path_buf());
-                let canon_cur =
-                    std::fs::canonicalize(cur_p).unwrap_or_else(|_| cur_p.to_path_buf());
-                if canon_cur.starts_with(&canon_master_dir) || cur_p.starts_with(master_dir) {
-                    Some(master.clone())
-                } else {
-                    None
+        let master = self.master_tex_path.as_ref();
+        if let Some(master) = master.filter(|m| m.is_file()) {
+            let Some(master_dir) = master.parent() else {
+                return Some(master.clone());
+            };
+            match tab.doc.path.as_deref() {
+                None => return Some(master.clone()),
+                Some(cur_p) => {
+                    let canon_master_dir =
+                        std::fs::canonicalize(master_dir).unwrap_or_else(|_| master_dir.to_path_buf());
+                    let canon_cur =
+                        std::fs::canonicalize(cur_p).unwrap_or_else(|_| cur_p.to_path_buf());
+                    if canon_cur.starts_with(&canon_master_dir) || cur_p.starts_with(master_dir) {
+                        return Some(master.clone());
+                    }
                 }
             }
         }
+        tab.doc
+            .path
+            .as_deref()
+            .and_then(project::find_project_master_for_bib)
     }
 
     pub fn effective_master_path(&self) -> Option<PathBuf> {
@@ -1051,6 +1070,17 @@ impl App {
     }
 
     pub fn can_use_fast_live_pdflatex(&self) -> bool {
+        if self
+            .tab()
+            .doc
+            .path
+            .as_deref()
+            .and_then(|p| p.extension())
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("bib"))
+        {
+            return false;
+        }
         if self.recipe_config.shell_escape {
             return false;
         }
@@ -1837,13 +1867,14 @@ impl App {
         let opens = window::open_events().map(Message::WindowOpened);
         let resizes = window::resize_events().map(|(id, size)| Message::WindowResized(id, size));
         let closes = window::close_requests().map(Message::CloseRequested);
+        let external_opens = instance::external_open_subscription().map(Message::ExternalFilesOpened);
 
         if self.editor_dragging {
             let drag_ticks = iced::time::every(std::time::Duration::from_millis(25))
                 .map(|_| Message::EditorDragTick);
-            Subscription::batch([keys, opens, resizes, closes, drag_ticks])
+            Subscription::batch([keys, opens, resizes, closes, external_opens, drag_ticks])
         } else {
-            Subscription::batch([keys, opens, resizes, closes])
+            Subscription::batch([keys, opens, resizes, closes, external_opens])
         }
     }
 
@@ -3453,6 +3484,7 @@ impl App {
                 self.cancel_live_compile();
                 self.persist_user_settings();
                 let _ = self.save_all_open_files();
+                instance::cleanup_instance_file();
                 window::close(window_id)
             }
             Message::New => {
@@ -3494,15 +3526,56 @@ impl App {
                 recent::record_recent(&mut self.recent_files, path.clone());
                 self.screen = Screen::Editor;
 
+                let is_bib = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("bib"));
+
                 if let Some(existing_idx) = self.find_tab_by_path(&path) {
                     self.status = format!("Passato a {}", self.tabs[existing_idx].doc.file_name());
                     return self.switch_to_tab(existing_idx);
                 }
 
-                let preload_task = Task::perform(
-                    compiler::preload_preamble_fmt(path.clone(), content.clone()),
-                    |_| Message::PreamblePreloaded,
-                );
+                let preload_task = if is_bib {
+                    Task::none()
+                } else {
+                    Task::perform(
+                        compiler::preload_preamble_fmt(path.clone(), content.clone()),
+                        |_| Message::PreamblePreloaded,
+                    )
+                };
+
+                let mut auto_master_task = Task::none();
+                if is_bib {
+                    if let Some(master_path) = project::find_project_master_for_bib(&path) {
+                        let same_as_current = self
+                            .master_tex_path
+                            .as_deref()
+                            .is_some_and(|m| paths_match(m, &master_path));
+                        if !same_as_current {
+                            let same_project_dir = self
+                                .master_tex_path
+                                .as_deref()
+                                .and_then(|m| m.parent())
+                                .is_some_and(|mdir| {
+                                    let canon_m = std::fs::canonicalize(mdir)
+                                        .unwrap_or_else(|_| mdir.to_path_buf());
+                                    let canon_p = std::fs::canonicalize(&path)
+                                        .unwrap_or_else(|_| path.clone());
+                                    canon_p.starts_with(&canon_m) || path.starts_with(mdir)
+                                });
+                            if !same_project_dir {
+                                self.master_tex_path = Some(master_path.clone());
+                            }
+                        }
+                        if self.find_tab_by_path(&master_path).is_none() {
+                            auto_master_task = Task::perform(
+                                document::read_file(master_path),
+                                Message::ProjectMasterAutoOpened,
+                            );
+                        }
+                    }
+                }
 
                 let target_idx = if self.tabs.len() == 1 && self.tabs[0].is_untouched_placeholder()
                 {
@@ -3518,8 +3591,58 @@ impl App {
                 };
 
                 self.status = format!("Aperto {}", self.tabs[target_idx].doc.file_name());
-                Task::batch([self.switch_to_tab(target_idx), preload_task])
+                Task::batch([self.switch_to_tab(target_idx), preload_task, auto_master_task])
             }
+            Message::ExternalFilesOpened(paths) => {
+                let focus_task = window::get_oldest().then(|opt| match opt {
+                    Some(id) => window::gain_focus(id),
+                    None => Task::none(),
+                });
+                let mut tasks = vec![focus_task];
+                for p in paths {
+                    if let Some(existing_idx) = self.find_tab_by_path(&p) {
+                        self.screen = Screen::Editor;
+                        self.status =
+                            format!("Passato a {}", self.tabs[existing_idx].doc.file_name());
+                        tasks.push(self.switch_to_tab(existing_idx));
+                    } else {
+                        tasks.push(Task::perform(document::read_file(p), Message::FileOpened));
+                    }
+                }
+                Task::batch(tasks)
+            }
+            Message::ProjectMasterAutoOpened(Ok((master_path, master_content))) => {
+                if self.find_tab_by_path(&master_path).is_none() {
+                    let id = self.alloc_tab_id();
+                    let mut master_tab = TabState::new(id);
+                    master_tab
+                        .doc
+                        .load_text(master_path.clone(), master_content.clone());
+                    self.tabs.insert(0, master_tab);
+                    self.active_tab = (self.active_tab + 1).min(self.tabs.len().saturating_sub(1));
+                }
+                if self.master_tex_path.is_none() {
+                    self.master_tex_path = Some(master_path.clone());
+                }
+                self.refresh_folder_files();
+                self.refresh_outline();
+                self.refresh_bib_cache();
+                self.refresh_label_cache();
+                let master_name = master_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("main.tex")
+                    .to_string();
+                self.status = format!(
+                    "Aperto {} · progetto {master_name}",
+                    self.tab().doc.file_name()
+                );
+                Task::perform(
+                    compiler::preload_preamble_fmt(master_path, master_content),
+                    |_| Message::PreamblePreloaded,
+                )
+            }
+            Message::ProjectMasterAutoOpened(Err(_)) => Task::none(),
             Message::FileOpened(Err(err)) => {
                 self.status = err;
                 Task::none()
@@ -3751,6 +3874,7 @@ impl App {
                 #[cfg(target_os = "windows")]
                 {
                     self.save_all_open_files();
+                    instance::cleanup_instance_file();
                     return iced::exit();
                 }
                 #[cfg(not(target_os = "windows"))]
@@ -3765,6 +3889,7 @@ impl App {
                 let open_paths: Vec<PathBuf> =
                     self.tabs.iter().filter_map(|t| t.doc.path.clone()).collect();
                 self.save_all_open_files();
+                instance::cleanup_instance_file();
                 if let Ok(exe) = std::env::current_exe() {
                     let mut cmd = std::process::Command::new(exe);
                     compiler::hide_std_console_window(&mut cmd);

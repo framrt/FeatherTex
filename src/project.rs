@@ -2426,5 +2426,119 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn finds_master_tex_for_sibling_bibliography() {
+        let dir = std::env::temp_dir().join("feathertex_bib_master_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let main_tex = dir.join("main.tex");
+        let other_tex = dir.join("notes.tex");
+        let bib_file = dir.join("Bibliografia.bib");
+
+        std::fs::write(
+            &other_tex,
+            "\\documentclass{article}\n\\begin{document}\nSolo appunti.\n\\end{document}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &main_tex,
+            "\\documentclass{book}\n\\addbibresource{Bibliografia.bib}\n\\begin{document}\nTest.\n\\end{document}\n",
+        )
+        .unwrap();
+        std::fs::write(&bib_file, "@book{k, title={Algebra}}\n").unwrap();
+
+        assert_eq!(find_project_master_for_bib(&bib_file), Some(main_tex));
+        assert_eq!(find_project_master_for_bib(&other_tex), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Looks for the master `.tex` document (containing `\documentclass`) associated with a `.bib` file
+/// in the same directory or its parent directory, prioritizing files referencing that bibliography.
+pub fn find_project_master_for_bib(bib_path: &Path) -> Option<PathBuf> {
+    let is_bib = bib_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("bib"));
+    if !is_bib {
+        return None;
+    }
+
+    let bib_dir = bib_path.parent()?;
+    let bib_name = bib_path.file_name()?.to_string_lossy().to_string();
+    let bib_stem = bib_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut search_dirs = vec![bib_dir.to_path_buf()];
+    if let Some(parent) = bib_dir.parent() {
+        search_dirs.push(parent.to_path_buf());
+    }
+
+    let mut best: Option<(u32, PathBuf)> = None;
+    for dir in search_dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut tex_files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("tex"))
+            })
+            .collect();
+        tex_files.sort();
+
+        for tex_path in tex_files {
+            let Ok(bytes) = std::fs::read(&tex_path) else {
+                continue;
+            };
+            let content = String::from_utf8_lossy(&bytes);
+            let has_docclass = content.lines().any(|raw| {
+                let code = raw.split('%').next().unwrap_or("");
+                code.contains("\\documentclass")
+            });
+            if !has_docclass {
+                continue;
+            }
+
+            let mut score = 1u32;
+            let file_lower = tex_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(
+                file_lower.as_str(),
+                "main.tex" | "master.tex" | "thesis.tex" | "tesi.tex"
+            ) {
+                score += 4;
+            }
+
+            let references_bib = content.lines().any(|raw| {
+                let code = raw.split('%').next().unwrap_or("");
+                (code.contains("\\addbibresource") || code.contains("\\bibliography"))
+                    && (code.contains(&bib_name)
+                        || (!bib_stem.is_empty() && code.contains(&bib_stem)))
+            });
+            if references_bib {
+                score += 10;
+            }
+
+            if best.as_ref().is_none_or(|(best_s, _)| score > *best_s) {
+                best = Some((score, tex_path));
+            }
+        }
+    }
+
+    best.map(|(_, p)| p)
 }
 

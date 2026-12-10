@@ -1276,11 +1276,14 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
         download_https_to_file(zip_url, &zip_path).await?;
 
         let extract_cmd = format!(
-            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            zip_path.display().to_string().replace('\'', "''"),
-            stage_dir.display().to_string().replace('\'', "''"),
+            "Unblock-File -LiteralPath '{zip}' -ErrorAction SilentlyContinue; Expand-Archive -LiteralPath '{zip}' -DestinationPath '{dest}' -Force; Unblock-File -LiteralPath '{exe}' -ErrorAction SilentlyContinue",
+            zip = zip_path.display().to_string().replace('\'', "''"),
+            dest = stage_dir.display().to_string().replace('\'', "''"),
+            exe = stage_dir.join("feathertex.exe").display().to_string().replace('\'', "''"),
         );
-        let extract_out = Command::new("powershell")
+        let mut cmd = Command::new("powershell");
+        crate::compiler::hide_console_window(&mut cmd);
+        let extract_out = cmd
             .args(["-NoProfile", "-NonInteractive", "-Command", &extract_cmd])
             .output()
             .await
@@ -1298,9 +1301,11 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
         let new_exe_str = new_exe.display().to_string().replace('\'', "''");
         let cur_exe_str = current_exe.display().to_string().replace('\'', "''");
         let swap_script = format!(
-            "Start-Sleep -Seconds 2; Move-Item -LiteralPath '{new_exe_str}' -Destination '{cur_exe_str}' -Force; Start-Process -FilePath '{cur_exe_str}'"
+            "Start-Sleep -Seconds 2; Move-Item -LiteralPath '{new_exe_str}' -Destination '{cur_exe_str}' -Force; Unblock-File -LiteralPath '{cur_exe_str}' -ErrorAction SilentlyContinue; Start-Process -FilePath '{cur_exe_str}'"
         );
-        std::process::Command::new("powershell")
+        let mut swap_cmd = std::process::Command::new("powershell");
+        crate::compiler::hide_std_console_window(&mut swap_cmd);
+        swap_cmd
             .args([
                 "-NoProfile",
                 "-WindowStyle",
