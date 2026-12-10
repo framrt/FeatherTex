@@ -24,7 +24,7 @@
 **Compilation & PDF Preview**
 - **Built-in & Custom Recipes**: `pdfLaTeX`, `LuaLaTeX`, `XeLaTeX`, `BibTeX`, `Biber`, `latexmk`, glossaries, `--shell-escape`, and magic comments (`% !TeX root`, `!TeX program`, `!BIB program`).
 - **Isolated Chapter Preview**: Compile only the currently open chapter while inheriting the `main.tex` preamble automatically, without modifying your project structure.
-- **Clean Output Folders**: Generated build artifacts are neatly organized inside `output/` (`pdf/`, `log/`, `bibliografia/`, `synctex/`, `ausiliari/`, `diff/`), keeping your source folder clean.
+- **Clean Output Folders**: Generated build artifacts are neatly organized inside `output/` (`pdf/`, `log/`, `bibliography/`, `synctex/`, `auxiliary/`, `diff/`), keeping your source folder clean.
 - **Native PDF Viewer**: Fast Poppler/Cairo rendering (`pdftocairo`/`pdftoppm` fallback), live `.fmt` preamble precompilation, bidirectional **SyncTeX**, toggleable **PDF magnifier**, and one-click PDF export.
 
 **Multi-File Projects & Editing**
@@ -33,7 +33,7 @@
 
 **Assets, Symbols & Quality**
 - **Media & Tables**: Drag-and-drop image insertion into `figures/`, visual `booktabs` table generator, and BibTeX import from DOI or arXiv ID.
-- **Symbols & Diagnostics**: Symbol palette, freehand **`Match`** symbol recognizer, word count (`texcount`), linter (`chktex`), `hunspell` spellcheck (`IT` / `EN`), and `latexdiff`.
+- **Symbols & Diagnostics**: Symbol palette, freehand **`Match`** symbol recognizer, word count (`texcount`), linter (`chktex`), `hunspell` spellcheck (`EN` / `IT`, contraction-aware), and `latexdiff`.
 - **Desktop Integration**: Light & dark themes, persistent preferences, and automatic in-app updates from GitHub Releases.
 
 ---
@@ -77,9 +77,10 @@ The compiled binary is placed at `target/release/feathertex`. A ready-to-compile
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New / Open / Save file |
-| `Ctrl+B` | Compile project |
-| `Ctrl+F` / `Ctrl+H` / `Ctrl+G` | Find / Replace / Go to line |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | New / Open / Save / Save As |
+| `F5` / `Ctrl+B` | Compile project |
+| `F6` / `Ctrl+Shift+B` | Compile isolated chapter |
+| `Ctrl+F` / `Ctrl+H` / `Ctrl+G` · `F3` / `Shift+F3` | Find / Replace / Go to line · Find next / prev |
 | `Ctrl+/` · `Tab` / `Shift+Tab` | Toggle comment / Indent block |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom editor font |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / Close tab |

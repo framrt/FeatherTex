@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=FeatherTex
-GenericName=Editor LaTeX Scientifico
-Comment=Editor LaTeX veloce con anteprima PDF istantanea, ricette di compilazione, Outline e strumenti per la ricerca
+GenericName=Scientific LaTeX Editor
+Comment=Fast LaTeX editor with instant PDF preview, build recipes, Outline, and research tools
 Exec=feathertex %f
 Icon=feathertex
 StartupWMClass=feathertex
 Terminal=false
 Categories=Office;Publishing;Science;Education;
 MimeType=text/x-tex;text/x-bibtex;
-Keywords=LaTeX;TeX;PDF;BibTeX;Math;Ricerca;
+Keywords=LaTeX;TeX;PDF;BibTeX;Math;Research;
 StartupNotify=true
 

@@ -107,17 +107,17 @@ fn tex_env_search_path(dir: &Path) -> String {
 }
 
 /// Maps any compiler output filename to its categorized folder under `<project_dir>/output/`.
-/// Uses `ausiliari` (instead of `aux`, which is a reserved device name on Windows).
+/// Uses `auxiliary` (instead of `aux`, which is a reserved device name on Windows).
 fn output_category_subdir(file_name: &str) -> Option<&'static str> {
     let lower = file_name.to_ascii_lowercase();
     if lower.ends_with(".synctex.gz") || lower.ends_with(".synctex") {
         return Some("synctex");
     }
     if lower.ends_with(".run.xml") || lower.ends_with(".bbl") || lower.ends_with(".bcf") {
-        return Some("bibliografia");
+        return Some("bibliography");
     }
     if lower.ends_with(".fdb_latexmk") {
-        return Some("ausiliari");
+        return Some("auxiliary");
     }
     let ext = Path::new(&lower).extension().and_then(|e| e.to_str())?;
     match ext {
@@ -125,7 +125,7 @@ fn output_category_subdir(file_name: &str) -> Option<&'static str> {
         "log" | "blg" | "ilg" | "glg" => Some("log"),
         "aux" | "toc" | "out" | "lof" | "lot" | "nav" | "snm" | "vrb" | "idx" | "ind"
         | "glo" | "gls" | "ist" | "acn" | "acr" | "alg" | "fls" | "xdv" | "dvi" => {
-            Some("ausiliari")
+            Some("auxiliary")
         }
         _ => None,
     }
@@ -215,7 +215,7 @@ fn replicate_project_subdirs_sync(project_root: &Path, cur: &Path, dest_root: &P
 }
 
 /// Prepares an isolated flat staging directory for a compilation pass, seeding prior
-/// auxiliary and bibliography state from `<output_dir>/ausiliari` and `<output_dir>/bibliografia`.
+/// auxiliary and bibliography state from `<output_dir>/auxiliary` and `<output_dir>/bibliography`.
 fn prepare_stage_dir(project_dir: &Path, output_dir: &Path, stage_dir: &Path) -> std::io::Result<()> {
     if stage_dir.exists() {
         let _ = std::fs::remove_dir_all(stage_dir);
@@ -223,7 +223,7 @@ fn prepare_stage_dir(project_dir: &Path, output_dir: &Path, stage_dir: &Path) ->
     std::fs::create_dir_all(stage_dir)?;
     replicate_project_subdirs_sync(project_dir, project_dir, stage_dir, 0);
 
-    for cat in ["ausiliari", "bibliografia"] {
+    for cat in ["auxiliary", "bibliography"] {
         let cat_dir = output_dir.join(cat);
         if !cat_dir.is_dir() {
             continue;
@@ -243,7 +243,7 @@ fn prepare_stage_dir(project_dir: &Path, output_dir: &Path, stage_dir: &Path) ->
 }
 
 /// Distributes all compiler outputs from `stage_dir` into categorized folders under `output_dir`
-/// (`pdf/`, `log/`, `bibliografia/`, `synctex/`, `ausiliari/`) and removes matching generated
+/// (`pdf/`, `log/`, `bibliography/`, `synctex/`, `auxiliary/`) and removes matching generated
 /// clutter left directly inside `project_dir`.
 fn organize_stage_into_output_dirs(
     project_dir: &Path,
@@ -262,7 +262,7 @@ fn organize_stage_into_output_dirs(
             continue;
         };
         let src = stage_dir.join(rel);
-        let dst = if cat == "ausiliari" {
+        let dst = if cat == "auxiliary" {
             output_dir.join(cat).join(rel)
         } else {
             output_dir.join(cat).join(fname)
@@ -533,10 +533,10 @@ fn sync_aux_files_to_live(project_dir: &Path, live_dir: &Path, stem: &str) {
     };
 
     for ext in AUX_EXTENSIONS {
-        let src = output_dir.join("ausiliari").join(format!("{stem}.{ext}"));
+        let src = output_dir.join("auxiliary").join(format!("{stem}.{ext}"));
         copy_if_newer(&src, &live_dir.join(format!("{stem}.{ext}")));
     }
-    let aux_dir = output_dir.join("ausiliari");
+    let aux_dir = output_dir.join("auxiliary");
     if aux_dir.is_dir() {
         let mut rels = Vec::new();
         collect_files_recursive_sync(&aux_dir, &aux_dir, &mut rels);
@@ -547,7 +547,7 @@ fn sync_aux_files_to_live(project_dir: &Path, live_dir: &Path, stem: &str) {
         }
     }
     for ext in ["bbl", "bcf", "run.xml"] {
-        let src = output_dir.join("bibliografia").join(format!("{stem}.{ext}"));
+        let src = output_dir.join("bibliography").join(format!("{stem}.{ext}"));
         copy_if_newer(&src, &live_dir.join(format!("{stem}.{ext}")));
     }
 }
@@ -580,7 +580,7 @@ async fn run_tex_engine_pass(
         cmd.arg("-shell-escape");
     }
     cmd.arg(tex_arg).output().await.map_err(|e| {
-        format!("Impossibile avviare {engine} ({e}). Verifica che TeX Live sia nel PATH.")
+        format!("Failed to start {engine} ({e}). Make sure TeX Live is in your PATH.")
     })
 }
 
@@ -601,10 +601,10 @@ async fn run_bibtex_step(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "bibtex non è installato nel sistema. Installa texlive-binextra / texlive-core."
+                "bibtex is not installed on your system. Install TeX Live / MiKTeX bibtex."
                     .to_string()
             } else {
-                format!("Impossibile avviare bibtex ({e}).")
+                format!("Failed to start bibtex ({e}).")
             }
         })
 }
@@ -627,10 +627,10 @@ async fn run_biber_step(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "biber non è installato nel sistema. Installalo con: sudo pacman -S biber (oppure usa la ricetta pdfLaTeX + BibTeX)."
+                "biber is not installed on your system. Install biber or use the pdfLaTeX + BibTeX recipe."
                     .to_string()
             } else {
-                format!("Impossibile avviare biber ({e}).")
+                format!("Failed to start biber ({e}).")
             }
         })
 }
@@ -650,10 +650,10 @@ async fn run_makeglossaries_step(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "makeglossaries non è installato nel sistema (pacchetto texlive-binextra)."
+                "makeglossaries is not installed on your system (texlive-binextra / texlive-extra-utils)."
                     .to_string()
             } else {
-                format!("Impossibile avviare makeglossaries ({e}).")
+                format!("Failed to start makeglossaries ({e}).")
             }
         })
 }
@@ -669,9 +669,9 @@ async fn run_makeindex_step(out_dir: &Path, stem: &str) -> Result<std::process::
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "makeindex non è installato nel sistema.".to_string()
+                "makeindex is not installed on your system.".to_string()
             } else {
-                format!("Impossibile avviare makeindex ({e}).")
+                format!("Failed to start makeindex ({e}).")
             }
         })
 }
@@ -705,10 +705,10 @@ async fn run_latexmk_step(
     }
     cmd.arg(tex_arg).output().await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            "latexmk non è installato nel sistema. Installalo con: sudo pacman -S texlive-binextra"
+            "latexmk is not installed on your system. Install latexmk / texlive-binextra."
                 .to_string()
         } else {
-            format!("Impossibile avviare latexmk ({e}).")
+            format!("Failed to start latexmk ({e}).")
         }
     })
 }
@@ -743,7 +743,7 @@ async fn run_pdflatex_with_fmt(
         .output()
         .await
         .map_err(|e| {
-            format!("Impossibile avviare pdflatex ({e}). Verifica che TeX Live sia nel PATH.")
+            format!("Failed to start pdflatex ({e}). Make sure TeX Live is in your PATH.")
         })
 }
 
@@ -759,6 +759,7 @@ async fn run_pdflatex_live_pass(
     hide_console_window(&mut cmd);
     cmd.current_dir(parent_dir)
         .kill_on_drop(true)
+        .env("TEXINPUTS", tex_env_search_path(parent_dir))
         .args([
             "-synctex=-1",
             "-interaction=batchmode",
@@ -770,7 +771,7 @@ async fn run_pdflatex_live_pass(
         .output()
         .await
         .map_err(|e| {
-            format!("Impossibile avviare pdflatex ({e}). Verifica che TeX Live sia nel PATH.")
+            format!("Failed to start pdflatex ({e}). Make sure TeX Live is in your PATH.")
         })
 }
 
@@ -792,17 +793,17 @@ pub async fn compile_latex_live(
     let started = Instant::now();
     let parent_dir = tex_path
         .parent()
-        .ok_or_else(|| "Impossibile determinare la cartella del file".to_string())?;
+        .ok_or_else(|| "Could not determine file directory".to_string())?;
     let stem = tex_path
         .file_stem()
-        .ok_or_else(|| "Nome base del file non valido".to_string())?
+        .ok_or_else(|| "Invalid file stem".to_string())?
         .to_string_lossy()
         .to_string();
 
     let live_dir = live_dir_for(parent_dir);
     tokio::fs::create_dir_all(&live_dir)
         .await
-        .map_err(|e| format!("Impossibile creare directory live: {e}"))?;
+        .map_err(|e| format!("Failed to create live build directory: {e}"))?;
 
     let canon_parent = std::fs::canonicalize(parent_dir).unwrap_or_else(|_| parent_dir.to_path_buf());
     let _ = tokio::fs::write(live_dir.join(".origin"), canon_parent.to_string_lossy().as_bytes()).await;
@@ -818,20 +819,20 @@ pub async fn compile_latex_live(
             Some(fmt_name) => {
                 tokio::fs::write(&live_tex_path, body)
                     .await
-                    .map_err(|e| format!("Impossibile scrivere file temporaneo live: {e}"))?;
+                    .map_err(|e| format!("Failed to write temporary live file: {e}"))?;
                 Some(fmt_name)
             }
             None => {
                 tokio::fs::write(&live_tex_path, &unsaved_contents)
                     .await
-                    .map_err(|e| format!("Impossibile scrivere file temporaneo live: {e}"))?;
+                    .map_err(|e| format!("Failed to write temporary live file: {e}"))?;
                 None
             }
         },
         None => {
             tokio::fs::write(&live_tex_path, &unsaved_contents)
                 .await
-                .map_err(|e| format!("Impossibile scrivere file temporaneo live: {e}"))?;
+                .map_err(|e| format!("Failed to write temporary live file: {e}"))?;
             None
         }
     };
@@ -917,11 +918,11 @@ pub async fn compile_latex_live(
         if let Some(raw_log) = raw_log {
             let extracted = extract_errors(&raw_log);
             if !extracted.is_empty() {
-                log_text.push_str("=== Errori rilevati da pdflatex ===\n");
+                log_text.push_str("=== Errors detected by pdflatex ===\n");
                 log_text.push_str(&extracted);
                 log_text.push_str("\n\n");
             }
-            log_text.push_str("=== Log completo pdflatex ===\n");
+            log_text.push_str("=== Full pdflatex log ===\n");
             log_text.push_str(raw_log.trim());
         }
     }
@@ -948,7 +949,7 @@ pub async fn compile_latex_live(
         diagnostics,
         preview_note: None,
         log: if log_text.trim().is_empty() {
-            "Compilazione completata.".to_string()
+            "Compilation completed.".to_string()
         } else {
             log_text
         },
@@ -957,7 +958,7 @@ pub async fn compile_latex_live(
 }
 
 /// Atomically promotes a staged live `.pdf`, `.synctex`, `.log`, and auxiliary files (`.aux`, `.toc`, ...)
-/// from the live directory (`/dev/shm` or `<temp_dir>`) into `<project_dir>/output/<categoria>/`.
+/// from the live directory (`/dev/shm` or `<temp_dir>`) into `<project_dir>/output/<category>/`.
 pub fn promote_staged_live_result(mut result: CompileResult) -> Result<CompileResult, String> {
     if !result.success {
         return Ok(result);
@@ -979,25 +980,25 @@ pub fn promote_staged_live_result(mut result: CompileResult) -> Result<CompileRe
         } else {
             live_dir
                 .parent()
-                .ok_or_else(|| "Cartella del progetto non trovata".to_string())?
+                .ok_or_else(|| "Project directory not found".to_string())?
                 .to_path_buf()
         }
     } else {
         live_dir
             .parent()
-            .ok_or_else(|| "Cartella del progetto non trovata".to_string())?
+            .ok_or_else(|| "Project directory not found".to_string())?
             .to_path_buf()
     };
 
     let output_dir = project_dir.join("output");
     let pdf_dir = output_dir.join("pdf");
     std::fs::create_dir_all(&pdf_dir)
-        .map_err(|e| format!("Impossibile creare output/pdf per la promozione: {e}"))?;
+        .map_err(|e| format!("Failed to create output/pdf for promotion: {e}"))?;
 
     let final_pdf = pdf_dir.join(file_name);
     if live_pdf.exists() {
         move_file_atomic_or_copy(&live_pdf, &final_pdf)
-            .map_err(|e| format!("Impossibile promuovere il PDF pre-compilato: {e}"))?;
+            .map_err(|e| format!("Failed to promote precompiled PDF: {e}"))?;
     }
 
     if let Some(stem) = live_pdf.file_stem().and_then(|s| s.to_str()) {
@@ -1015,7 +1016,7 @@ pub fn promote_staged_live_result(mut result: CompileResult) -> Result<CompileRe
             let _ = std::fs::create_dir_all(&log_dir);
             let _ = std::fs::copy(&live_log, log_dir.join(format!("{stem}.log")));
         }
-        let aux_dir = output_dir.join("ausiliari");
+        let aux_dir = output_dir.join("auxiliary");
         let _ = std::fs::create_dir_all(&aux_dir);
         for ext in AUX_EXTENSIONS {
             let live_aux = live_dir.join(format!("{stem}.{ext}"));
@@ -1156,11 +1157,11 @@ fn append_tex_failure_logs(
     if let Some(r) = raw_log {
         let extracted = extract_errors(r);
         if !extracted.is_empty() {
-            log_text.push_str(&format!("=== Errori rilevati da {engine_name} ===\n"));
+            log_text.push_str(&format!("=== Errors detected by {engine_name} ===\n"));
             log_text.push_str(&extracted);
             log_text.push_str("\n\n");
         }
-        log_text.push_str(&format!("=== Log completo {engine_name} ===\n"));
+        log_text.push_str(&format!("=== Full {engine_name} log ===\n"));
         log_text.push_str(r.trim());
         log_text.push('\n');
     } else if !stdout.trim().is_empty() {
@@ -1206,7 +1207,7 @@ pub async fn compile_with_recipe(
 
     let tex_parent = compile_tex_path
         .parent()
-        .ok_or_else(|| "Impossibile determinare la cartella del file".to_string())?;
+        .ok_or_else(|| "Could not determine file directory".to_string())?;
     let (project_dir, is_diff_build) = detect_output_project_root(tex_parent);
     let output_dir = project_dir.join("output");
     let live_dir = live_dir_for(&project_dir);
@@ -1214,16 +1215,16 @@ pub async fn compile_with_recipe(
 
     let file_name = compile_tex_path
         .file_name()
-        .ok_or_else(|| "Nome file non valido".to_string())?;
+        .ok_or_else(|| "Invalid file name".to_string())?;
 
     let stem = compile_tex_path
         .file_stem()
-        .ok_or_else(|| "Nome base del file non valido".to_string())?
+        .ok_or_else(|| "Invalid file stem".to_string())?
         .to_string_lossy()
         .to_string();
 
     prepare_stage_dir(&project_dir, &output_dir, &stage_dir)
-        .map_err(|e| format!("Impossibile preparare l'area di compilazione: {e}"))?;
+        .map_err(|e| format!("Failed to prepare build staging area: {e}"))?;
 
     let tex_arg = if is_diff_build {
         to_tex_slash_path(&compile_tex_path)
@@ -1258,7 +1259,7 @@ pub async fn compile_with_recipe(
     let mut log_text = String::new();
     if compile_tex_path != tex_path {
         log_text.push_str(&format!(
-            "=== !TeX root attivo: {} ===\n",
+            "=== Active !TeX root: {} ===\n",
             compile_tex_path.display()
         ));
     }
@@ -1546,13 +1547,13 @@ pub async fn compile_with_recipe(
                         && !combined_bib.contains("error message");
                     if only_missing_bib {
                         log_text.push_str(
-                            "(Nota: nessuna citazione o \\bibliography trovata nel documento — passo BibTeX ignorato.)\n",
+                            "(Note: no citations or \\bibliography found in document — BibTeX step skipped.)\n",
                         );
                     } else {
                         diagnostics.push(CompileDiagnostic {
                             line: None,
-                            title: "Errore BibTeX nella bibliografia".to_string(),
-                            explanation: "Controlla i file .bib, le chiavi \\cite{...} e lo \\bibliographystyle{...}.".to_string(),
+                            title: "BibTeX bibliography error".to_string(),
+                            explanation: "Check your .bib files, \\cite{...} keys, and \\bibliographystyle{...}.".to_string(),
                             raw_excerpt: combined_bib
                                 .lines()
                                 .take(8)
@@ -1583,14 +1584,14 @@ pub async fn compile_with_recipe(
                     let title = if combined_biber.contains(".bcf")
                         && combined_biber.contains("not found")
                     {
-                        "Biber: file .bcf non trovato (usa \\usepackage{biblatex})".to_string()
+                        "Biber: .bcf file not found (use \\usepackage{biblatex})".to_string()
                     } else {
-                        "Errore Biber nella bibliografia".to_string()
+                        "Biber bibliography error".to_string()
                     };
                     diagnostics.push(CompileDiagnostic {
                         line: None,
                         title,
-                        explanation: "Verifica che il preambolo usi biblatex, che il file .bib sia valido e che non ci siano errori di sintassi.".to_string(),
+                        explanation: "Make sure your preamble uses biblatex and your .bib file is valid without syntax errors.".to_string(),
                         raw_excerpt: combined_biber
                             .lines()
                             .take(8)
@@ -1618,13 +1619,13 @@ pub async fn compile_with_recipe(
                     if combined.contains("doesn't have a .glo file")
                         || combined.contains("Nothing to do")
                     {
-                        log_text.push_str("(Nessun glossario attivo trovato — passo saltato.)\n");
+                        log_text.push_str("(No active glossary found — step skipped.)\n");
                     } else {
                         diagnostics.push(CompileDiagnostic {
                             line: None,
-                            title: "Errore makeglossaries".to_string(),
+                            title: "makeglossaries error".to_string(),
                             explanation:
-                                "Controlla le voci \\newglossaryentry / \\makeglossaries nel documento."
+                                "Check \\newglossaryentry / \\makeglossaries entries in your document."
                                     .to_string(),
                             raw_excerpt: combined.lines().take(6).collect::<Vec<_>>().join("\n"),
                         });
@@ -1636,7 +1637,7 @@ pub async fn compile_with_recipe(
             RecipeStep::MakeIndex => {
                 let idx_path = stage_dir.join(format!("{stem}.idx"));
                 if !idx_path.exists() {
-                    log_text.push_str("(Nessun file .idx trovato — passo MakeIndex saltato.)\n");
+                    log_text.push_str("(No .idx file found — MakeIndex step skipped.)\n");
                     continue;
                 }
                 let output = run_makeindex_step(&stage_dir, &stem).await?;
@@ -1653,8 +1654,8 @@ pub async fn compile_with_recipe(
                 if !output.status.success() {
                     diagnostics.push(CompileDiagnostic {
                         line: None,
-                        title: "Errore MakeIndex".to_string(),
-                        explanation: "Controlla i comandi \\makeindex / \\index{} nel sorgente."
+                        title: "MakeIndex error".to_string(),
+                        explanation: "Check \\makeindex / \\index{} commands in your source."
                             .to_string(),
                         raw_excerpt: format!("{stdout}\n{stderr}")
                             .lines()
@@ -1788,7 +1789,7 @@ pub async fn compile_with_recipe(
         diagnostics,
         preview_note,
         log: if log_text.trim().is_empty() {
-            "Compilazione completata senza output.".to_string()
+            "Compilation completed with no output.".to_string()
         } else {
             log_text
         },
@@ -2195,12 +2196,12 @@ fn extract_last_latex_cmd(snippet: &str) -> Option<String> {
 fn humanize_error(msg: &str, offending_cmd: Option<&str>) -> (String, String) {
     if msg.contains("Undefined control sequence") {
         let title = match offending_cmd {
-            Some(cmd) => format!("Comando sconosciuto: {cmd}"),
-            None => "Comando LaTeX sconosciuto".to_string(),
+            Some(cmd) => format!("Unknown command: {cmd}"),
+            None => "Unknown LaTeX command".to_string(),
         };
         return (
             title,
-            "Verifica l'ortografia del comando oppure aggiungi la libreria \\usepackage{...} che lo definisce."
+            "Check the command spelling or add the \\usepackage{...} package that defines it."
                 .to_string(),
         );
     }
@@ -2211,16 +2212,19 @@ fn humanize_error(msg: &str, offending_cmd: Option<&str>) -> (String, String) {
             let file = &rest[..end];
             if let Some(pkg) = file.strip_suffix(".sty") {
                 let group = suggest_texlive_group(pkg);
+                let hint = crate::quality::os_package_install_hint(
+                    group,
+                    &group.replace("mathscience", "science"),
+                    &format!("Install '{pkg}' via MiKTeX Console or TeX Live Manager"),
+                );
                 return (
-                    format!("Libreria mancante: {file}"),
-                    format!(
-                        "Il pacchetto '{pkg}' non è installato in TeX Live. Su Arch Linux installalo con: sudo pacman -S {group}"
-                    ),
+                    format!("Missing package: {file}"),
+                    format!("Package '{pkg}' is not installed in TeX Live ({group}). {hint}"),
                 );
             }
             return (
-                format!("File non trovato: {file}"),
-                "Verifica che il file esista nel percorso indicato e che il nome sia corretto."
+                format!("File not found: {file}"),
+                "Check that the file exists at the specified path and its name is spelled correctly."
                     .to_string(),
             );
         }
@@ -2231,11 +2235,15 @@ fn humanize_error(msg: &str, offending_cmd: Option<&str>) -> (String, String) {
             let rest = &msg[start + "Unknown option '".len()..];
             if let Some(end) = rest.find('\'') {
                 let lang = &rest[..end];
+                let group = format!("texlive-lang{lang}");
+                let hint = crate::quality::os_package_install_hint(
+                    &group,
+                    &format!("texlive-lang-{lang}"),
+                    &format!("Install babel-{lang} via MiKTeX Console or TeX Live Manager"),
+                );
                 return (
-                    format!("Lingua babel '{lang}' non installata"),
-                    format!(
-                        "Installa il supporto lingua con: sudo pacman -S texlive-lang{lang} (oppure commenta \\usepackage[{lang}]{{babel}})."
-                    ),
+                    format!("Babel language '{lang}' is not installed"),
+                    format!("{hint} (or comment out \\usepackage[{lang}]{{babel}})."),
                 );
             }
         }
@@ -2243,8 +2251,8 @@ fn humanize_error(msg: &str, offending_cmd: Option<&str>) -> (String, String) {
 
     if msg.contains("Missing $ inserted") {
         return (
-            "Manca il delimitatore matematico $".to_string(),
-            "Hai usato un comando o simbolo matematico (es. _, ^, \\alpha, \\frac) fuori da $ ... $."
+            "Missing math delimiter $".to_string(),
+            "A math command or symbol (e.g. _, ^, \\alpha, \\frac) was used outside $ ... $."
                 .to_string(),
         );
     }
@@ -2254,61 +2262,61 @@ fn humanize_error(msg: &str, offending_cmd: Option<&str>) -> (String, String) {
         || msg.contains("Too many }'s")
     {
         return (
-            "Parentesi graffe { } o $ non bilanciati".to_string(),
-            "Controlla che ogni parentesi { abbia la sua } corrispondente e che la formula matematica sia chiusa."
+            "Unbalanced braces { } or $".to_string(),
+            "Make sure every opening '{' has a matching '}' and any math expression is properly closed."
                 .to_string(),
         );
     }
 
     if msg.contains("ended by \\end{") {
         return (
-            format!("Ambiente chiuso in modo errato ({msg})"),
-            "Il nome dentro \\end{...} non coincide con l'ultimo \\begin{...} aperto. Controlla gli ambienti annidati."
+            format!("Mismatched environment closing ({msg})"),
+            "The name inside \\end{...} does not match the most recently opened \\begin{...}. Check nested environments."
                 .to_string(),
         );
     }
 
     if msg.contains("Environment ") && msg.contains(" undefined") {
         return (
-            format!("Ambiente non definito: {msg}"),
-            "Controlla il nome dell'ambiente oppure aggiungi il pacchetto richiesto nel preambolo (es. amsmath, amsthm, tikz)."
+            format!("Undefined environment: {msg}"),
+            "Check the environment name or add the required package in the preamble (e.g. amsmath, amsthm, tikz)."
                 .to_string(),
         );
     }
 
     if msg.contains("Extra alignment tab") {
         return (
-            "Troppi simboli '&' nella riga".to_string(),
-            "Controlla il numero di colonne nella tabella/equazione e verifica di usare \\\\ (doppio backslash) a fine riga."
+            "Too many '&' alignment tabs in row".to_string(),
+            "Check the number of columns in your table/equation and make sure rows end with \\\\ (double backslash)."
                 .to_string(),
         );
     }
 
     if msg.contains("Misplaced alignment tab character &") {
         return (
-            "Carattere '&' fuori da una tabella o align".to_string(),
-            "Nel testo normale il simbolo '&' va scritto come \\&.".to_string(),
+            "Misplaced '&' outside table or alignment".to_string(),
+            "In regular text, escape '&' as \\&.".to_string(),
         );
     }
 
     if msg.contains("Double subscript") || msg.contains("Double superscript") {
         return (
-            "Doppio pedice (_) o apice (^) consecutivo".to_string(),
-            "Raggruppa gli indici con le graffe, ad esempio x_{a_b} oppure x^{2^n}.".to_string(),
+            "Double subscript (_) or superscript (^)".to_string(),
+            "Group nested scripts with braces, e.g. x_{a_b} or x^{2^n}.".to_string(),
         );
     }
 
     if msg.contains("Runaway argument") {
         return (
-            "Argomento non chiuso (probabile '}' mancante)".to_string(),
-            "Una parentesi graffa '{' aperta in precedenza non è stata chiusa prima della fine del paragrafo."
+            "Runaway argument (likely missing '}')".to_string(),
+            "An earlier opening brace '{' was not closed before the end of the paragraph."
                 .to_string(),
         );
     }
 
     (
         msg.to_string(),
-        "Controlla la riga evidenziata nell'editor o apri il log tecnico per i dettagli completi."
+        "Check the highlighted line in the editor or open the full compilation log for details."
             .to_string(),
     )
 }
@@ -2363,7 +2371,7 @@ async fn render_pages_parallel(
         match res {
             Ok(Ok(page)) => out.push(page),
             Ok(Err(e)) => return Err(e),
-            Err(e) => return Err(format!("Errore worker rendering PDF: {e}")),
+            Err(e) => return Err(format!("PDF rendering worker error: {e}")),
         }
     }
 
@@ -2463,7 +2471,7 @@ async fn render_single_page(
                 .output()
                 .await
                 .map_err(|_| {
-                    "Anteprima interna non disponibile: installa 'poppler' (pdftocairo/pdftoppm) oppure usa 'Esterno'."
+                    "Built-in preview unavailable: install 'poppler' (pdftocairo/pdftoppm) or use 'External'."
                         .to_string()
                 })?
         }
@@ -2471,7 +2479,7 @@ async fn render_single_page(
 
     if !output.status.success() {
         return Err(format!(
-            "Errore rendering pagina {page_number}: {}",
+            "Failed to render page {page_number}: {}",
             String::from_utf8_lossy(&output.stderr)
         ));
     }
@@ -2518,27 +2526,27 @@ fn parse_ppm_p6_to_rgba(
         }
     };
 
-    let magic = next_token(&mut idx).ok_or_else(|| "Header PPM mancante".to_string())?;
+    let magic = next_token(&mut idx).ok_or_else(|| "Missing PPM header".to_string())?;
     if magic != b"P6" {
-        return Err("Formato PPM non supportato (atteso P6)".to_string());
+        return Err("Unsupported PPM format (expected P6)".to_string());
     }
 
-    let w_tok = next_token(&mut idx).ok_or_else(|| "Larghezza PPM mancante".to_string())?;
-    let h_tok = next_token(&mut idx).ok_or_else(|| "Altezza PPM mancante".to_string())?;
-    let max_tok = next_token(&mut idx).ok_or_else(|| "Maxval PPM mancante".to_string())?;
+    let w_tok = next_token(&mut idx).ok_or_else(|| "Missing PPM width".to_string())?;
+    let h_tok = next_token(&mut idx).ok_or_else(|| "Missing PPM height".to_string())?;
+    let max_tok = next_token(&mut idx).ok_or_else(|| "Missing PPM maxval".to_string())?;
 
     let width: u32 = std::str::from_utf8(w_tok)
         .ok()
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| "Larghezza PPM non valida".to_string())?;
+        .ok_or_else(|| "Invalid PPM width".to_string())?;
     let height: u32 = std::str::from_utf8(h_tok)
         .ok()
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| "Altezza PPM non valida".to_string())?;
+        .ok_or_else(|| "Invalid PPM height".to_string())?;
     let _maxval: u32 = std::str::from_utf8(max_tok)
         .ok()
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| "Maxval PPM non valido".to_string())?;
+        .ok_or_else(|| "Invalid PPM maxval".to_string())?;
 
     if idx < len && data[idx].is_ascii_whitespace() {
         idx += 1;
@@ -2547,7 +2555,7 @@ fn parse_ppm_p6_to_rgba(
     let pixel_count = (width as usize).saturating_mul(height as usize);
     let expected_rgb = pixel_count.saturating_mul(3);
     if len.saturating_sub(idx) < expected_rgb {
-        return Err("Dati PPM troncati".to_string());
+        return Err("Truncated PPM data".to_string());
     }
 
     let rgb = &data[idx..idx + expected_rgb];
@@ -2606,13 +2614,13 @@ async fn pdf_metadata(pdf_path: &Path) -> Result<(usize, f32, f32, f32), String>
         .output()
         .await
         .map_err(|_| {
-            "Anteprima interna non disponibile: installa 'poppler' (pdfinfo/pdftoppm) oppure usa 'Esterno'."
+            "Built-in preview unavailable: install 'poppler' (pdfinfo/pdftoppm) or use 'External'."
                 .to_string()
         })?;
 
     if !out.status.success() {
         return Err(format!(
-            "Errore pdfinfo: {}",
+            "pdfinfo error: {}",
             String::from_utf8_lossy(&out.stderr)
         ));
     }
@@ -2671,7 +2679,7 @@ fn diagnose_missing_packages(log: &str) -> Option<String> {
                 let filename = &rest[..end];
                 if let Some(pkg) = filename.strip_suffix(".sty") {
                     let group = suggest_texlive_group(pkg);
-                    let entry = format!("• Pacchetto mancante '{pkg}.sty' (gruppo: {group})");
+                    let entry = format!("• Missing package '{pkg}.sty' (group: {group})");
                     if !missing_items.contains(&entry) {
                         missing_items.push(entry);
                     }
@@ -2688,7 +2696,7 @@ fn diagnose_missing_packages(log: &str) -> Option<String> {
                 if let Some(end) = rest.find('\'') {
                     let lang = &rest[..end];
                     let group = format!("texlive-lang{lang}");
-                    let entry = format!("• Lingua babel '{lang}' mancante (gruppo: {group})");
+                    let entry = format!("• Missing babel language '{lang}' (group: {group})");
                     if !missing_items.contains(&entry) {
                         missing_items.push(entry);
                     }
@@ -2704,16 +2712,20 @@ fn diagnose_missing_packages(log: &str) -> Option<String> {
         return None;
     }
 
-    let mut out = String::from("=== Suggerimento pacchetti TeX Live mancanti ===\n");
+    let mut out = String::from("=== Missing TeX Live packages hint ===\n");
     for item in &missing_items {
         out.push_str(item);
         out.push('\n');
     }
     if !arch_groups.is_empty() {
-        out.push_str(&format!(
-            "\nSu Arch Linux puoi installarli con:\n  sudo pacman -S {}",
-            arch_groups.join(" ")
-        ));
+        let arch_str = arch_groups.join(" ");
+        let deb_str = arch_str.replace("mathscience", "science");
+        let hint = crate::quality::os_package_install_hint(
+            &arch_str,
+            &deb_str,
+            "Install the missing packages via MiKTeX Console or TeX Live Manager",
+        );
+        out.push_str(&format!("\nInstall missing packages:\n  {hint}"));
     }
     Some(out)
 }
@@ -2754,8 +2766,8 @@ pub async fn export_pdf_as(
     default_dir: Option<PathBuf>,
 ) -> Result<PathBuf, String> {
     let mut dialog = rfd::AsyncFileDialog::new()
-        .set_title("Salva PDF")
-        .add_filter("Documento PDF", &["pdf"])
+        .set_title("Save PDF")
+        .add_filter("PDF Document", &["pdf"])
         .set_file_name(&default_name);
     if let Some(dir) = default_dir {
         if dir.is_dir() {
@@ -2765,18 +2777,18 @@ pub async fn export_pdf_as(
     let handle = dialog
         .save_file()
         .await
-        .ok_or_else(|| "Esportazione PDF annullata".to_string())?;
+        .ok_or_else(|| "PDF export canceled".to_string())?;
     let dest = handle.path().to_path_buf();
 
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let bytes = std::fs::read(&source_pdf)
-            .map_err(|e| format!("Impossibile leggere il PDF: {e}"))?;
+            .map_err(|e| format!("Failed to read PDF: {e}"))?;
         crate::document::write_file_atomic_sync(&dest, &bytes)
-            .map_err(|e| format!("Errore salvataggio PDF: {e}"))?;
+            .map_err(|e| format!("Failed to save PDF: {e}"))?;
         Ok(())
     })
     .await
-    .map_err(|e| format!("Errore worker salvataggio PDF: {e}"))??;
+    .map_err(|e| format!("PDF save worker error: {e}"))??;
 
     Ok(handle.path().to_path_buf())
 }
@@ -2814,12 +2826,12 @@ const CLEANABLE_AUX_EXTENSIONS: &[&str] = &[
 pub async fn clean_build_dir(tex_path: PathBuf) -> Result<String, String> {
     let raw_parent = tex_path
         .parent()
-        .ok_or_else(|| "Cartella del file non trovata".to_string())?;
+        .ok_or_else(|| "File directory not found".to_string())?;
     let (project_dir, _) = detect_output_project_root(raw_parent);
     let mut removed = 0usize;
 
     let output_dir = project_dir.join("output");
-    for sub in ["ausiliari", "log", "bibliografia", "synctex", "diff"] {
+    for sub in ["auxiliary", "ausiliari", "log", "bibliography", "bibliografia", "synctex", "diff"] {
         let p = output_dir.join(sub);
         if p.is_dir() && !p.is_symlink() && tokio::fs::remove_dir_all(&p).await.is_ok() {
             removed += 1;
@@ -2846,9 +2858,9 @@ pub async fn clean_build_dir(tex_path: PathBuf) -> Result<String, String> {
     }
 
     if removed > 0 {
-        Ok("File ausiliari, log e diff puliti (PDF conservato)".to_string())
+        Ok("Auxiliary, log, and diff files cleaned (PDF kept)".to_string())
     } else {
-        Ok("File ausiliari puliti".to_string())
+        Ok("Auxiliary files cleaned".to_string())
     }
 }
 
@@ -2878,7 +2890,7 @@ fn sanitize_isolated_stem(stem: &str) -> String {
         })
         .collect();
     if out.is_empty() {
-        out.push_str("isolato");
+        out.push_str("isolated");
     }
     out
 }
@@ -3047,11 +3059,11 @@ pub async fn compile_isolated_file(
     let started = Instant::now();
     let parent_dir = tex_path
         .parent()
-        .ok_or_else(|| "Impossibile determinare la cartella del file".to_string())?;
+        .ok_or_else(|| "Could not determine file directory".to_string())?;
     let stem = tex_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("isolato");
+        .unwrap_or("isolated");
 
     let canon_tex = std::fs::canonicalize(&tex_path).unwrap_or_else(|_| tex_path.clone());
     let has_docclass = source_has_documentclass(&unsaved_contents);
@@ -3145,7 +3157,7 @@ pub async fn compile_isolated_file(
     }
     tokio::fs::create_dir_all(&iso_dir)
         .await
-        .map_err(|e| format!("Impossibile creare directory isolata: {e}"))?;
+        .map_err(|e| format!("Failed to create isolated build directory: {e}"))?;
 
     if real_file_exists {
         let _ = tokio::fs::write(
@@ -3161,7 +3173,7 @@ pub async fn compile_isolated_file(
             let iso_tex = iso_dir.join(format!("{iso_stem}.tex"));
             tokio::fs::write(&iso_tex, wrapper_src.as_bytes())
                 .await
-                .map_err(|e| format!("Impossibile scrivere file isolato: {e}"))?;
+                .map_err(|e| format!("Failed to write isolated file: {e}"))?;
             to_tex_slash_path(&iso_tex)
         }
         None => real_input_slash.clone(),
@@ -3171,12 +3183,12 @@ pub async fn compile_isolated_file(
     let blg_file = iso_dir.join(format!("{iso_stem}.blg"));
     let mut diagnostics = Vec::new();
     let mut log_text = format!(
-        "=== Anteprima isolata ({}): {} ===\n",
+        "=== Isolated preview ({}): {} ===\n",
         effective_recipe.name,
         canon_tex.display()
     );
     if let Some(ref mp) = master_path_opt {
-        log_text.push_str(&format!("=== Preambolo da: {} ===\n", mp.display()));
+        log_text.push_str(&format!("=== Preamble from: {} ===\n", mp.display()));
     }
 
     let mut pipeline_ok = true;
@@ -3265,13 +3277,13 @@ pub async fn compile_isolated_file(
                         && !combined_bib.contains("error message");
                     if only_missing_bib {
                         log_text.push_str(
-                            "(Nota: nessuna citazione nel capitolo — passo BibTeX ignorato.)\n",
+                            "(Note: no citations in chapter — BibTeX step skipped.)\n",
                         );
                     } else {
                         diagnostics.push(CompileDiagnostic {
                             line: None,
-                            title: "Errore BibTeX nella bibliografia".to_string(),
-                            explanation: "Controlla i file .bib e \\cite{...}.".to_string(),
+                            title: "BibTeX bibliography error".to_string(),
+                            explanation: "Check your .bib files and \\cite{...}.".to_string(),
                             raw_excerpt: combined_bib
                                 .lines()
                                 .take(8)
@@ -3287,7 +3299,7 @@ pub async fn compile_isolated_file(
             RecipeStep::Biber => {
                 let bcf_path = iso_dir.join(format!("{iso_stem}.bcf"));
                 if !bcf_path.exists() {
-                    log_text.push_str("(Nessun file .bcf trovato — passo Biber saltato.)\n");
+                    log_text.push_str("(No .bcf file found — Biber step skipped.)\n");
                     continue;
                 }
                 let output =
@@ -3308,14 +3320,14 @@ pub async fn compile_isolated_file(
                         && !combined_biber.contains("ERROR")
                     {
                         log_text.push_str(
-                            "(Nota: nessuna citazione nel capitolo — passo Biber saltato.)\n",
+                            "(Note: no citations in chapter — Biber step skipped.)\n",
                         );
                     } else {
                         diagnostics.push(CompileDiagnostic {
                             line: None,
-                            title: "Errore Biber nella bibliografia".to_string(),
+                            title: "Biber bibliography error".to_string(),
                             explanation:
-                                "Verifica che il preambolo usi biblatex e che il file .bib sia accessibile."
+                                "Make sure your preamble uses biblatex and the .bib file is accessible."
                                     .to_string(),
                             raw_excerpt: combined_biber
                                 .lines()
@@ -3339,8 +3351,8 @@ pub async fn compile_isolated_file(
                 {
                     diagnostics.push(CompileDiagnostic {
                         line: None,
-                        title: "Errore makeglossaries".to_string(),
-                        explanation: "Controlla i comandi \\newglossaryentry.".to_string(),
+                        title: "makeglossaries error".to_string(),
+                        explanation: "Check your \\newglossaryentry commands.".to_string(),
                         raw_excerpt: combined.lines().take(6).collect::<Vec<_>>().join("\n"),
                     });
                     pipeline_ok = false;
@@ -3350,7 +3362,7 @@ pub async fn compile_isolated_file(
             RecipeStep::MakeIndex => {
                 let idx_path = iso_dir.join(format!("{iso_stem}.idx"));
                 if !idx_path.exists() {
-                    log_text.push_str("(Nessun file .idx trovato — passo MakeIndex saltato.)\n");
+                    log_text.push_str("(No .idx file found — MakeIndex step skipped.)\n");
                     continue;
                 }
                 let output = run_makeindex_step(&iso_dir, &iso_stem).await?;
@@ -3681,7 +3693,7 @@ SyncTeX result end
             b"%PDF-ram"
         );
         assert!(out_dir.join("synctex").join("thesis.synctex").exists());
-        assert!(out_dir.join("ausiliari").join("thesis.aux").exists());
+        assert!(out_dir.join("auxiliary").join("thesis.aux").exists());
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -3814,11 +3826,11 @@ SyncTeX result end
         assert!(res.success, "expected recipe success, log:\n{}", res.log);
         assert!(res.pdf_path.as_ref().is_some_and(|p| p.exists()));
         assert!(res.log.contains("=== [2/4] BibTeX ==="));
-        assert!(res.log.contains("=== !TeX root attivo:"));
+        assert!(res.log.contains("=== Active !TeX root:"));
         assert!(dir.join("output").join("pdf").join("main.pdf").exists());
-        assert!(dir.join("output").join("bibliografia").join("main.bbl").exists());
+        assert!(dir.join("output").join("bibliography").join("main.bbl").exists());
         assert!(dir.join("output").join("log").join("main.log").exists());
-        assert!(dir.join("output").join("ausiliari").join("main.aux").exists());
+        assert!(dir.join("output").join("auxiliary").join("main.aux").exists());
         assert!(dir.join("output").join("synctex").join("main.synctex").exists());
         // Project root stays completely clean of generated artifacts.
         assert!(!dir.join("main.aux").exists());
@@ -3845,7 +3857,7 @@ SyncTeX result end
             .expect("auto bib + master override");
         assert!(auto_res.success, "auto bib failed:\n{}", auto_res.log);
         assert!(auto_res.log.contains("=== [auto] BibTeX ==="));
-        assert!(dir.join("output").join("bibliografia").join("main.bbl").exists());
+        assert!(dir.join("output").join("bibliography").join("main.bbl").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

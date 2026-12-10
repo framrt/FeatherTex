@@ -1,25 +1,25 @@
 % !TeX root = ../main.tex
-\section{Risultati e Confronto}\label{sec:results}
+\section{Results and Comparison}\label{sec:results}
 
-Dal~\cref{thm:banach} e dalla~\cref{def:completo} segue la convergenza geometrica dell'iterazione:
+From~\cref{thm:banach} and~\cref{def:complete} follows the geometric convergence of the iteration:
 \begin{equation}\label{eq:conv}
   d(x_n, x^*) \le \frac{q^n}{1 - q}\, d(x_1, x_0), \qquad q \in (0, 1).
 \end{equation}
 
-La~\cref{tab:bench} riassume i tempi tipici di compilazione incrementale e rendering~\cite{vaswani2017}.
+\Cref{tab:bench} summarizes typical incremental compilation and rendering times~\cite{vaswani2017}.
 
 \begin{table}[htbp]
   \centering
   \begin{tabular}{lcc}
     \toprule
-    \textbf{Fase} & \textbf{Metodo classico} & \textbf{FeatherTex} \\
+    \textbf{Stage} & \textbf{Classic Method} & \textbf{FeatherTex} \\
     \midrule
-    Preambolo (.fmt) & 0.90 s & 0.12 s \\
-    Rendering PDF (Poppler+Cairo) & 418 ms & 15 ms \\
-    Anteprima pre-compilata & --- & Istantanea \\
+    Preamble (.fmt) & 0.90 s & 0.12 s \\
+    PDF Rendering (Poppler+Cairo) & 418 ms & 15 ms \\
+    Pre-compiled Preview & --- & Instant \\
     \bottomrule
   \end{tabular}
-  \caption{Confronto prestazioni nella pipeline di compilazione.}
+  \caption{Performance comparison across the compilation pipeline.}
   \label{tab:bench}
 \end{table}
 

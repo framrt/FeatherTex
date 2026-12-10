@@ -175,7 +175,7 @@ pub fn builtin_recipes() -> Vec<CompileRecipe> {
         },
         CompileRecipe {
             id: "glossaries_bibtex".to_string(),
-            name: "Glossari + BibTeX".to_string(),
+            name: "Glossaries + BibTeX".to_string(),
             steps: vec![
                 RecipeStep::PdfLatex,
                 RecipeStep::BibTex,

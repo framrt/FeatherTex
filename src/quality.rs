@@ -130,58 +130,105 @@ pub struct LintWarning {
     pub detail: String,
 }
 
+pub fn os_package_install_hint(arch_pkgs: &str, deb_pkgs: &str, win_hint: &str) -> String {
+    if cfg!(target_os = "windows") {
+        win_hint.to_string()
+    } else if Path::new("/usr/bin/apt-get").exists() || Path::new("/bin/apt-get").exists() {
+        format!("sudo apt install {deb_pkgs}")
+    } else if Path::new("/usr/bin/pacman").exists() {
+        format!("sudo pacman -S {arch_pkgs}")
+    } else if Path::new("/usr/bin/dnf").exists() {
+        format!("sudo dnf install {deb_pkgs}")
+    } else {
+        format!("Install packages: {deb_pkgs}")
+    }
+}
+
+/// Normalizes a raw alphabetic+apostrophe word token for spellchecking and inline highlighting.
+/// Preserves English contractions (`doesn't`, `we're`) and possessives (`Banach's`) while
+/// stripping Romance proclitic prefixes (`un'ipotesi` -> `ipotesi`, `l'insieme` -> `insieme`).
+/// Returns `(byte_start_offset, byte_len, normalized_word)`.
+pub fn normalize_prose_word_token(raw: &str) -> Option<(usize, usize, String)> {
+    let mut rel_start = 0usize;
+    if let Some((apos_idx, apos_ch)) = raw
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, '\'' | '’'))
+    {
+        let prefix_lower = raw[..apos_idx].to_ascii_lowercase();
+        if matches!(
+            prefix_lower.as_str(),
+            "dell" | "dall" | "nell" | "sull" | "all" | "quest" | "un" | "l" | "d" | "c" | "s" | "n"
+        ) {
+            rel_start = apos_idx + apos_ch.len_utf8();
+        }
+    }
+
+    let stem = &raw[rel_start..];
+    let normalized = if stem.contains('’') {
+        stem.replace('’', "'")
+    } else {
+        stem.to_string()
+    };
+
+    if normalized.chars().count() >= 2 && !normalized.chars().all(|c| c.is_uppercase()) {
+        Some((rel_start, stem.len(), normalized))
+    } else {
+        None
+    }
+}
+
 fn humanize_chktex_warning(code: usize, raw_msg: &str) -> (String, String) {
     match code {
         1 => (
-            "Comando terminato da spazio".to_string(),
-            "Controlla lo spazio dopo la macro o usa {} se necessario.".to_string(),
+            "Command terminated with space".to_string(),
+            "Check the space after the macro or use {} if needed.".to_string(),
         ),
         2 => (
-            "Spazio indivisibile '~' consigliato".to_string(),
-            "Usa '~' prima di \\cite, \\ref o \\eqref per evitare andate a capo isolate (es. Teorema~\\ref{...}).".to_string(),
+            "Non-breaking space '~' recommended".to_string(),
+            "Use '~' before \\cite, \\ref, or \\eqref to prevent awkward line breaks (e.g. Theorem~\\ref{...}).".to_string(),
         ),
         3 => (
-            "Parentesi graffe attorno a apice/pedice".to_string(),
-            "Racchiudi espressioni in ^ o _ tra graffe esplicite (es. x_{i}).".to_string(),
+            "Braces recommended around superscript/subscript".to_string(),
+            "Enclose ^ or _ expressions in explicit braces (e.g. x_{i}).".to_string(),
         ),
         6 => (
-            "Manca spazio dopo punteggiatura/corsivo".to_string(),
-            "Verifica la spaziatura o la correzione del corsivo (\\/).".to_string(),
+            "Missing space or italic correction".to_string(),
+            "Check spacing or add italic correction (\\/).".to_string(),
         ),
         8 => (
-            "Lunghezza del trattino non tipografica".to_string(),
-            "Usa '--' per intervalli di numeri/pagine (es. 10--20) e '---' per incisi.".to_string(),
+            "Non-typographic dash length".to_string(),
+            "Use '--' for number/page ranges (e.g. 10--20) and '---' for em-dashes.".to_string(),
         ),
         11 | 12 | 13 => (
-            "Spaziatura inter-frase (\\@)".to_string(),
-            "Usa '\\ ' dopo abbreviazioni (es. 'e.g.\\ ') o '\\@.' dopo maiuscole a fine frase.".to_string(),
+            "Inter-sentence spacing (\\@)".to_string(),
+            "Use '\\ ' after abbreviations (e.g. 'e.g.\\ ') or '\\@.' after capital letters ending a sentence.".to_string(),
         ),
         17 | 9 | 10 => (
-            "Delimitatori non bilanciati".to_string(),
+            "Unbalanced delimiters".to_string(),
             raw_msg.to_string(),
         ),
         18 => (
-            "Virgolette dritte \"...\" usate nel testo".to_string(),
-            "In LaTeX usa ``...'' oppure \\enquote{...} (pacchetto csquotes) invece di \"...\".".to_string(),
+            "Straight quotes \"...\" used in text".to_string(),
+            "In LaTeX use ``...'' or \\enquote{...} (csquotes package) instead of \"...\".".to_string(),
         ),
         24 => (
-            "Posizione di \\label prima di \\caption".to_string(),
-            "Nelle figure/tabelle inserisci sempre \\label{...} DOPO \\caption{...}.".to_string(),
+            "\\label placed before \\caption".to_string(),
+            "In figures and tables, always place \\label{...} AFTER \\caption{...}.".to_string(),
         ),
         26 => (
-            "Spazio prima della punteggiatura".to_string(),
-            "Rimuovi lo spazio superfluo prima di ',', '.', ';', ':' o '?'.".to_string(),
+            "Space before punctuation".to_string(),
+            "Remove extra space before ',', '.', ';', ':', or '?'.".to_string(),
         ),
         36 | 37 => (
-            "Spazio attorno alle parentesi".to_string(),
+            "Space around parentheses".to_string(),
             raw_msg.to_string(),
         ),
         44 => (
-            "Regola orizzontale \\hline sconsigliata".to_string(),
-            "Per pubblicazioni scientifiche preferisci \\toprule, \\midrule e \\bottomrule (pacchetto booktabs).".to_string(),
+            "Horizontal rule \\hline discouraged".to_string(),
+            "For publication-quality tables, prefer \\toprule, \\midrule, and \\bottomrule (booktabs package).".to_string(),
         ),
         _ => (
-            format!("Avviso tipografico #{code}"),
+            format!("Typographic warning #{code}"),
             raw_msg.to_string(),
         ),
     }
@@ -241,9 +288,9 @@ pub async fn run_chktex(source: String) -> Result<Vec<LintWarning>, String> {
         .spawn()
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "chktex non trovato nel sistema (installa texlive-binextra).".to_string()
+                "chktex not found on your system (install texlive-binextra / texlive-extra-utils).".to_string()
             } else {
-                format!("Impossibile avviare chktex: {e}")
+                format!("Failed to start chktex: {e}")
             }
         })?;
 
@@ -253,7 +300,7 @@ pub async fn run_chktex(source: String) -> Result<Vec<LintWarning>, String> {
     let out = child
         .wait_with_output()
         .await
-        .map_err(|e| format!("Errore chktex: {e}"))?;
+        .map_err(|e| format!("chktex error: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     Ok(parse_chktex_output(&stdout))
 }
@@ -544,14 +591,10 @@ pub fn extract_prose_words(latex: &str) -> Vec<(usize, String)> {
                 i += 1;
             }
             let raw_word: String = chars[start..i].iter().collect();
-            // Split Italian elisions like `l'insieme` / `un'ipotesi` so `insieme`/`ipotesi` check cleanly
-            for part in raw_word.split(['\'', '’']) {
-                let char_len = part.chars().count();
-                if char_len >= 2 && !part.chars().all(|c| c.is_uppercase()) {
-                    if !first_line_for_word.contains_key(part) {
-                        first_line_for_word.insert(part.to_string(), word_line);
-                        ordered_words.push((word_line, part.to_string()));
-                    }
+            if let Some((_, _, normalized)) = normalize_prose_word_token(&raw_word) {
+                if !first_line_for_word.contains_key(&normalized) {
+                    first_line_for_word.insert(normalized.clone(), word_line);
+                    ordered_words.push((word_line, normalized));
                 }
             }
             continue;
@@ -639,11 +682,14 @@ pub async fn run_hunspell(source: String, lang: String) -> SpellCheckOutcome {
         Ok(c) => c,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::NotFound {
-                return SpellCheckOutcome::Error(
-                    "hunspell non è installato. Installalo con: sudo pacman -S hunspell hunspell-it hunspell-en_us".to_string(),
+                let hint = os_package_install_hint(
+                    "hunspell hunspell-en_us hunspell-it",
+                    "hunspell hunspell-en-us hunspell-it",
+                    "Install Hunspell and dictionaries for Windows",
                 );
+                return SpellCheckOutcome::Error(format!("hunspell is not installed. {hint}"));
             }
-            return SpellCheckOutcome::Error(format!("Impossibile avviare hunspell: {e}"));
+            return SpellCheckOutcome::Error(format!("Failed to start hunspell: {e}"));
         }
     };
 
@@ -653,23 +699,27 @@ pub async fn run_hunspell(source: String, lang: String) -> SpellCheckOutcome {
 
     let out = match child.wait_with_output().await {
         Ok(o) => o,
-        Err(e) => return SpellCheckOutcome::Error(format!("Errore hunspell: {e}")),
+        Err(e) => return SpellCheckOutcome::Error(format!("hunspell error: {e}")),
     };
 
     let stderr = String::from_utf8_lossy(&out.stderr);
     if stderr.contains("Can't open affix or dictionary")
         || stderr.contains("Impossibile aprire i file di affisso o dizionario")
     {
-        let pkgs = if lang.contains("it") && lang.contains("en") {
-            "hunspell-it hunspell-en_us"
+        let (arch_pkgs, deb_pkgs) = if lang.contains("it") && lang.contains("en") {
+            ("hunspell-en_us hunspell-it", "hunspell-en-us hunspell-it")
         } else if lang.contains("it") {
-            "hunspell-it"
+            ("hunspell-it", "hunspell-it")
         } else {
-            "hunspell-en_us"
+            ("hunspell-en_us", "hunspell-en-us")
         };
         return SpellCheckOutcome::MissingDictionary {
             lang,
-            hint: format!("sudo pacman -S {pkgs}"),
+            hint: os_package_install_hint(
+                arch_pkgs,
+                deb_pkgs,
+                "Install Hunspell dictionaries for your system",
+            ),
         };
     }
 
@@ -728,11 +778,11 @@ pub async fn generate_latexdiff_tex(
 ) -> Result<PathBuf, String> {
     let parent_dir = current_tex_path
         .parent()
-        .ok_or_else(|| "Cartella del documento non trovata".to_string())?;
+        .ok_or_else(|| "Document directory not found".to_string())?;
     let stem = current_tex_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("documento");
+        .unwrap_or("document");
 
     let mut cmd = Command::new("latexdiff");
     crate::compiler::hide_console_window(&mut cmd);
@@ -746,25 +796,25 @@ pub async fn generate_latexdiff_tex(
         .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "latexdiff non trovato nel sistema (installa texlive-binextra).".to_string()
+                "latexdiff not found on your system (install texlive-binextra / latexdiff).".to_string()
             } else {
-                format!("Impossibile avviare latexdiff: {e}")
+                format!("Failed to start latexdiff: {e}")
             }
         })?;
 
     if !out.status.success() || out.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("Errore latexdiff: {}", stderr.trim()));
+        return Err(format!("latexdiff error: {}", stderr.trim()));
     }
 
     let diff_dir = parent_dir.join("output").join("diff");
     tokio::fs::create_dir_all(&diff_dir)
         .await
-        .map_err(|e| format!("Impossibile creare output/diff: {e}"))?;
+        .map_err(|e| format!("Failed to create output/diff: {e}"))?;
     let diff_tex = diff_dir.join(format!("{stem}_diff.tex"));
     tokio::fs::write(&diff_tex, &out.stdout)
         .await
-        .map_err(|e| format!("Impossibile salvare il file diff: {e}"))?;
+        .map_err(|e| format!("Failed to save diff file: {e}"))?;
     Ok(diff_tex)
 }
 
@@ -772,11 +822,11 @@ pub async fn generate_latexdiff_tex(
 pub async fn generate_latexdiff_against_git_head(current_tex_path: PathBuf) -> Result<PathBuf, String> {
     let parent_dir = current_tex_path
         .parent()
-        .ok_or_else(|| "Cartella del documento non trovata".to_string())?;
+        .ok_or_else(|| "Document directory not found".to_string())?;
     let stem = current_tex_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("documento");
+        .unwrap_or("document");
 
     let mut top_cmd = Command::new("git");
     crate::compiler::hide_console_window(&mut top_cmd);
@@ -785,11 +835,11 @@ pub async fn generate_latexdiff_against_git_head(current_tex_path: PathBuf) -> R
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .await
-        .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
+        .map_err(|e| format!("Failed to run git: {e}"))?;
 
     if !top_out.status.success() {
         return Err(
-            "Questa cartella non è un repository Git. Usa 'Confronta con file .tex...' per scegliere una versione precedente."
+            "This folder is not a Git repository. Use 'Compare with an older .tex file...' to select a previous version."
                 .to_string(),
         );
     }
@@ -800,7 +850,7 @@ pub async fn generate_latexdiff_against_git_head(current_tex_path: PathBuf) -> R
     let canon_root = std::fs::canonicalize(&repo_root).unwrap_or(repo_root);
     let rel_path = canon_cur
         .strip_prefix(&canon_root)
-        .map_err(|_| "Impossibile calcolare il percorso relativo nel repository Git".to_string())?;
+        .map_err(|_| "Failed to compute relative path in Git repository".to_string())?;
 
     let git_spec = format!("HEAD:{}", rel_path.to_string_lossy().replace('\\', "/"));
     let mut show_cmd = Command::new("git");
@@ -810,11 +860,11 @@ pub async fn generate_latexdiff_against_git_head(current_tex_path: PathBuf) -> R
         .args(["show", &git_spec])
         .output()
         .await
-        .map_err(|e| format!("Errore lettura Git HEAD: {e}"))?;
+        .map_err(|e| format!("Failed to read Git HEAD: {e}"))?;
 
     if !show_out.status.success() {
         return Err(format!(
-            "Il file '{}' non è ancora presente in Git HEAD (fai prima un commit oppure confronta con un file sul disco).",
+            "File '{}' is not yet in Git HEAD (make a commit first or compare against a file on disk).",
             rel_path.display()
         ));
     }
@@ -822,23 +872,23 @@ pub async fn generate_latexdiff_against_git_head(current_tex_path: PathBuf) -> R
     let diff_tmp_dir = std::env::temp_dir().join("feathertex_diff");
     tokio::fs::create_dir_all(&diff_tmp_dir)
         .await
-        .map_err(|e| format!("Impossibile creare cartella temporanea diff: {e}"))?;
+        .map_err(|e| format!("Failed to create temporary diff directory: {e}"))?;
     let old_path = diff_tmp_dir.join(format!("{stem}_git_head.tex"));
     tokio::fs::write(&old_path, &show_out.stdout)
         .await
-        .map_err(|e| format!("Impossibile scrivere snapshot Git: {e}"))?;
+        .map_err(|e| format!("Failed to write Git snapshot: {e}"))?;
 
     generate_latexdiff_tex(&old_path, &current_tex_path).await
 }
 
-/// Opens a file dialog to select an older `.tex` version and generates `<parent>/<stem>_diff.tex`.
+/// Opens a file dialog to select an older `.tex` version and generates `<parent>/output/diff/<stem>_diff.tex`.
 pub async fn pick_old_tex_and_latexdiff(current_tex_path: PathBuf) -> Result<PathBuf, String> {
     let handle = rfd::AsyncFileDialog::new()
-        .set_title("Seleziona la versione precedente (.tex) per latexdiff")
-        .add_filter("File LaTeX", &["tex"])
+        .set_title("Select previous version (.tex) for latexdiff")
+        .add_filter("LaTeX File", &["tex"])
         .pick_file()
         .await
-        .ok_or_else(|| "Selezione annullata".to_string())?;
+        .ok_or_else(|| "Selection canceled".to_string())?;
 
     generate_latexdiff_tex(handle.path(), &current_tex_path).await
 }
@@ -1055,18 +1105,18 @@ async fn download_https_to_file(url: &str, dest: &Path) -> Result<(), String> {
                 .arg(url)
                 .output()
                 .await
-                .map_err(|we| format!("Né curl né wget disponibili per scaricare: {we}"))?;
+                .map_err(|we| format!("Neither curl nor wget is available to download: {we}"))?;
             if !wget_out.status.success() {
                 let stderr = String::from_utf8_lossy(&wget_out.stderr);
-                return Err(format!("Download fallito (wget): {}", stderr.trim()));
+                return Err(format!("Download failed (wget): {}", stderr.trim()));
             }
             Ok(())
         }
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr);
-            Err(format!("Download fallito: {}", stderr.trim()))
+            Err(format!("Download failed: {}", stderr.trim()))
         }
-        Err(e) => Err(format!("Impossibile avviare curl: {e}")),
+        Err(e) => Err(format!("Failed to start curl: {e}")),
     }
 }
 
@@ -1079,7 +1129,7 @@ async fn pipe_bytes_through_tar(tar_bytes: &[u8]) -> Result<Vec<u8>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Impossibile avviare tar: {e}"))?;
+        .map_err(|e| format!("Failed to start tar: {e}"))?;
 
     if let Some(stdin) = child.stdin.take() {
         write_and_close_stdin(stdin, tar_bytes).await;
@@ -1087,12 +1137,12 @@ async fn pipe_bytes_through_tar(tar_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let out = child
         .wait_with_output()
         .await
-        .map_err(|e| format!("Errore estrazione tar: {e}"))?;
+        .map_err(|e| format!("tar extraction error: {e}"))?;
     if out.status.success() && !out.stdout.is_empty() {
         Ok(out.stdout)
     } else {
         Err(format!(
-            "Impossibile estrarre binario dal pacchetto: {}",
+            "Failed to extract binary from package: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))
     }
@@ -1112,7 +1162,7 @@ async fn extract_binary_from_deb(deb_path: &Path, bin_dest: &Path) -> Result<(),
             let bin_bytes = pipe_bytes_through_tar(&dpkg_out.stdout).await?;
             tokio::fs::write(bin_dest, &bin_bytes)
                 .await
-                .map_err(|e| format!("Errore scrittura binario estratto: {e}"))?;
+                .map_err(|e| format!("Failed to write extracted binary: {e}"))?;
             return Ok(());
         }
     }
@@ -1125,16 +1175,16 @@ async fn extract_binary_from_deb(deb_path: &Path, bin_dest: &Path) -> Result<(),
         .output()
         .await
         .map_err(|_| {
-            "Strumento 'dpkg-deb' o 'ar' non trovato per estrarre l'aggiornamento".to_string()
+            "Neither 'dpkg-deb' nor 'ar' found to extract the update".to_string()
         })?;
     if !list_out.status.success() {
-        return Err("Impossibile leggere il contenuto del pacchetto .deb".to_string());
+        return Err("Failed to read .deb package contents".to_string());
     }
     let archive_name = String::from_utf8_lossy(&list_out.stdout)
         .lines()
         .find(|l| l.trim().starts_with("data.tar"))
         .map(|l| l.trim().to_string())
-        .ok_or_else(|| "Archivio data.tar non trovato nel .deb".to_string())?;
+        .ok_or_else(|| "data.tar archive not found in .deb".to_string())?;
 
     let ar_out = Command::new("ar")
         .kill_on_drop(true)
@@ -1143,15 +1193,15 @@ async fn extract_binary_from_deb(deb_path: &Path, bin_dest: &Path) -> Result<(),
         .arg(&archive_name)
         .output()
         .await
-        .map_err(|e| format!("Errore estrazione ar: {e}"))?;
+        .map_err(|e| format!("ar extraction error: {e}"))?;
     if !ar_out.status.success() || ar_out.stdout.is_empty() {
-        return Err("Estrazione data.tar dal .deb fallita".to_string());
+        return Err("Failed to extract data.tar from .deb".to_string());
     }
 
     let bin_bytes = pipe_bytes_through_tar(&ar_out.stdout).await?;
     tokio::fs::write(bin_dest, &bin_bytes)
         .await
-        .map_err(|e| format!("Errore scrittura binario estratto: {e}"))?;
+        .map_err(|e| format!("Failed to write extracted binary: {e}"))?;
     Ok(())
 }
 
@@ -1172,10 +1222,10 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
         use std::os::unix::fs::PermissionsExt;
 
         let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Impossibile individuare l'eseguibile corrente: {e}"))?;
+            .map_err(|e| format!("Failed to locate current executable: {e}"))?;
         let exe_dir = current_exe
             .parent()
-            .ok_or_else(|| "Cartella eseguibile non valida".to_string())?;
+            .ok_or_else(|| "Invalid executable directory".to_string())?;
         let writable = is_dir_writable(exe_dir);
         let has_apt = Path::new("/usr/bin/apt-get").is_file() || Path::new("/bin/apt-get").is_file();
         let has_pkexec =
@@ -1195,10 +1245,10 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
                     .output()
                     .await;
                 let _ = tokio::fs::remove_file(&deb_path).await;
-                let out = status.map_err(|e| format!("Errore avvio pkexec/apt-get: {e}"))?;
+                let out = status.map_err(|e| format!("Failed to launch pkexec/apt-get: {e}"))?;
                 if !out.status.success() {
                     let msg = String::from_utf8_lossy(&out.stderr);
-                    return Err(format!("Installazione .deb annullata o fallita: {}", msg.trim()));
+                    return Err(format!(".deb installation canceled or failed: {}", msg.trim()));
                 }
                 return Ok(info.version);
             }
@@ -1216,11 +1266,11 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             let _ = tokio::fs::remove_file(&deb_path).await;
             ext_res?;
         } else {
-            return Err("Nessun pacchetto Linux trovato nella Release GitHub.".to_string());
+            return Err("No Linux package found in the GitHub Release.".to_string());
         }
 
         std::fs::set_permissions(&tmp_bin, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("Impossibile rendere eseguibile il nuovo binario: {e}"))?;
+            .map_err(|e| format!("Failed to make new binary executable: {e}"))?;
 
         if writable {
             let sibling_tmp = current_exe.with_file_name(format!(
@@ -1229,12 +1279,12 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             ));
             let copy_res = tokio::fs::copy(&tmp_bin, &sibling_tmp).await;
             let _ = tokio::fs::remove_file(&tmp_bin).await;
-            copy_res.map_err(|e| format!("Errore copia aggiornamento: {e}"))?;
+            copy_res.map_err(|e| format!("Failed to copy update binary: {e}"))?;
             std::fs::set_permissions(&sibling_tmp, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| format!("Errore permessi aggiornamento: {e}"))?;
+                .map_err(|e| format!("Failed to set update permissions: {e}"))?;
             if let Err(e) = std::fs::rename(&sibling_tmp, &current_exe) {
                 let _ = std::fs::remove_file(&sibling_tmp);
-                return Err(format!("Errore sostituzione binario: {e}"));
+                return Err(format!("Failed to replace binary: {e}"));
             }
         } else if has_pkexec {
             let out = Command::new("pkexec")
@@ -1243,15 +1293,15 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
                 .arg(&current_exe)
                 .output()
                 .await
-                .map_err(|e| format!("Errore avvio pkexec: {e}"))?;
+                .map_err(|e| format!("Failed to launch pkexec: {e}"))?;
             let _ = tokio::fs::remove_file(&tmp_bin).await;
             if !out.status.success() {
-                return Err("Autorizzazione pkexec annullata o installazione fallita.".to_string());
+                return Err("pkexec authorization canceled or installation failed.".to_string());
             }
         } else {
             let _ = tokio::fs::remove_file(&tmp_bin).await;
             return Err(
-                "Cartella di installazione protetta e 'pkexec' non disponibile.".to_string(),
+                "Installation directory is write-protected and 'pkexec' is not available.".to_string(),
             );
         }
 
@@ -1263,15 +1313,15 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
         let zip_url = info
             .win_zip_url
             .as_deref()
-            .ok_or_else(|| "Nessun pacchetto Windows trovato nella Release.".to_string())?;
+            .ok_or_else(|| "No Windows package found in the Release.".to_string())?;
         let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Impossibile individuare feathertex.exe: {e}"))?;
+            .map_err(|e| format!("Failed to locate feathertex.exe: {e}"))?;
         let stage_dir =
             std::env::temp_dir().join(format!("feathertex_win_update_{}", info.version));
         let _ = tokio::fs::remove_dir_all(&stage_dir).await;
         tokio::fs::create_dir_all(&stage_dir)
             .await
-            .map_err(|e| format!("Errore creazione cartella temporanea: {e}"))?;
+            .map_err(|e| format!("Failed to create temporary directory: {e}"))?;
         let zip_path = stage_dir.join("update.zip");
         download_https_to_file(zip_url, &zip_path).await?;
 
@@ -1287,14 +1337,14 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             .args(["-NoProfile", "-NonInteractive", "-Command", &extract_cmd])
             .output()
             .await
-            .map_err(|e| format!("Errore PowerShell: {e}"))?;
+            .map_err(|e| format!("PowerShell error: {e}"))?;
         if !extract_out.status.success() {
-            return Err("Impossibile estrarre lo ZIP di aggiornamento.".to_string());
+            return Err("Failed to extract update ZIP archive.".to_string());
         }
 
         let new_exe = stage_dir.join("feathertex.exe");
         if !new_exe.is_file() {
-            return Err("feathertex.exe non trovato nell'archivio ZIP.".to_string());
+            return Err("feathertex.exe not found in ZIP archive.".to_string());
         }
 
         // Schedule replacement + relaunch after process exits
@@ -1314,7 +1364,7 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
                 &swap_script,
             ])
             .spawn()
-            .map_err(|e| format!("Impossibile avviare il programma di aggiornamento: {e}"))?;
+            .map_err(|e| format!("Failed to launch update installer: {e}"))?;
 
         Ok(info.version)
     }
@@ -1322,7 +1372,7 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = info;
-        Err("Aggiornamento automatico non supportato su questo sistema.".to_string())
+        Err("Automatic updates are not supported on this platform.".to_string())
     }
 }
 
@@ -1398,6 +1448,23 @@ Un'ipotesi fondamentale. % commento ignoratoxyz
             assert!(diff_txt.contains("DIFadd") || diff_txt.contains("migliorata"));
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn handles_english_contractions_and_italian_elisions() {
+        let src = "\
+\\documentclass{article}
+\\begin{document}
+It doesn't fail when we’re testing Banach's theorem or Un'ipotesi in l’insieme.
+\\end{document}
+";
+        let words: Vec<String> = extract_prose_words(src).into_iter().map(|(_, w)| w).collect();
+        assert!(words.contains(&"doesn't".to_string()), "words={words:?}");
+        assert!(words.contains(&"we're".to_string()), "words={words:?}");
+        assert!(words.contains(&"Banach's".to_string()), "words={words:?}");
+        assert!(words.contains(&"ipotesi".to_string()), "words={words:?}");
+        assert!(words.contains(&"insieme".to_string()), "words={words:?}");
+        assert!(!words.iter().any(|w| w == "doesn" || w == "re"));
     }
 
     #[test]

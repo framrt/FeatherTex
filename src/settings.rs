@@ -19,7 +19,7 @@ impl Default for UserSettings {
             auto_close: true,
             live_compile: true,
             pdf_magnifier: false,
-            spell_lang: "it_IT".to_string(),
+            spell_lang: "en_US".to_string(),
         }
     }
 }
@@ -62,7 +62,11 @@ pub fn parse_settings(raw: &str) -> UserSettings {
         } else if let Some(v) = trimmed.strip_prefix("spell_lang=") {
             let lang = v.trim();
             if !lang.is_empty() {
-                out.spell_lang = lang.to_string();
+                out.spell_lang = if lang == "it_IT,en_US" {
+                    "en_US,it_IT".to_string()
+                } else {
+                    lang.to_string()
+                };
             }
         }
     }

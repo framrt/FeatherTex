@@ -17,29 +17,30 @@ struct UndoSnapshot {
 
 const DEFAULT_TEMPLATE: &str = r#"\documentclass[a4paper,12pt]{article}
 \usepackage[utf8]{inputenc}
-% \usepackage[italian]{babel} % Decommenta se hai texlive-langitalian
+\usepackage[T1]{fontenc}
+% \usepackage[english]{babel}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{amsthm}
 \usepackage{mathtools}
 \usepackage{bm}
 
-\newtheorem{theorem}{Teorema}
+\newtheorem{theorem}{Theorem}
 \newtheorem{lemma}{Lemma}
-\newtheorem{proposition}{Proposizione}
-\newtheorem{corollary}{Corollario}
-\newtheorem{definition}{Definizione}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{definition}{Definition}
 
-\title{Nuovo Documento}
+\title{New Document}
 \author{}
 \date{\today}
 
 \begin{document}
 \maketitle
 
-\section{Introduzione}
-Inizia a scrivere qui il tuo documento \LaTeX.
-Esempio: $\forall x \in \mathbb{N},\; x \ge 0$.
+\section{Introduction}
+Start writing your \LaTeX{} document here.
+Example: $\forall x \in \mathbb{N},\; x \ge 0$.
 
 \end{document}
 "#;
@@ -1156,7 +1157,7 @@ impl Document {
             .as_ref()
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
-            .unwrap_or("Senza titolo.tex")
+            .unwrap_or("Untitled.tex")
             .to_string()
     }
 
@@ -1539,16 +1540,16 @@ fn strip_latex_comment(line: &str) -> &str {
 pub async fn read_file(path: PathBuf) -> Result<(PathBuf, String), String> {
     let content = tokio::fs::read_to_string(&path)
         .await
-        .map_err(|e| format!("Errore lettura file: {e}"))?;
+        .map_err(|e| format!("Failed to read file: {e}"))?;
     Ok((path, content))
 }
 
 pub async fn pick_and_read_file() -> Result<(PathBuf, String), String> {
     let handle = rfd::AsyncFileDialog::new()
-        .add_filter("File LaTeX", &["tex", "bib", "sty", "cls"])
+        .add_filter("LaTeX Files", &["tex", "bib", "sty", "cls"])
         .pick_file()
         .await
-        .ok_or_else(|| "Apertura annullata".to_string())?;
+        .ok_or_else(|| "Open canceled".to_string())?;
 
     read_file(handle.path().to_path_buf()).await
 }
@@ -1590,19 +1591,19 @@ pub async fn save_file(path: Option<PathBuf>, contents: String) -> Result<PathBu
     let target_path = match path {
         Some(p) => p,
         None => rfd::AsyncFileDialog::new()
-            .add_filter("File LaTeX", &["tex"])
-            .set_file_name("documento.tex")
+            .add_filter("LaTeX File", &["tex"])
+            .set_file_name("document.tex")
             .save_file()
             .await
             .map(|h| h.path().to_path_buf())
-            .ok_or_else(|| "Salvataggio annullato".to_string())?,
+            .ok_or_else(|| "Save canceled".to_string())?,
     };
 
     let write_path = target_path.clone();
     tokio::task::spawn_blocking(move || write_file_atomic_sync(&write_path, contents.as_bytes()))
         .await
-        .map_err(|e| format!("Errore worker salvataggio: {e}"))?
-        .map_err(|e| format!("Errore scrittura file: {e}"))?;
+        .map_err(|e| format!("Save worker error: {e}"))?
+        .map_err(|e| format!("Failed to write file: {e}"))?;
 
     Ok(target_path)
 }

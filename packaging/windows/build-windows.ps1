@@ -56,18 +56,18 @@ try {
 FeatherTex v$Version (Windows x86_64)
 ===================================
 
-Requisiti consigliati nel PATH di sistema:
-1. Distribuzione LaTeX: MiKTeX o TeX Live (pdflatex, bibtex, biber, chktex, texcount)
-2. Anteprima PDF integrata: Poppler per Windows (pdfinfo.exe, pdftoppm.exe / pdftocairo.exe)
+Recommended tools in system PATH:
+1. LaTeX distribution: MiKTeX or TeX Live (pdflatex, bibtex, biber, chktex, texcount)
+2. Embedded PDF preview: Poppler for Windows (pdfinfo.exe, pdftoppm.exe / pdftocairo.exe)
 
-Progetto dimostrativo:
-Apri il file 'demo\main.tex' con il pulsante "Apri" dentro FeatherTex.
+Demo project:
+Open 'demo\main.tex' using the "Open" button inside FeatherTex.
 
-Nota su Windows SmartScreen ("app non verificata"):
-Se Windows blocca l'avvio di feathertex.exe perche' scaricato da Internet senza firma commerciale:
-- Clicca su "Ulteriori informazioni" -> "Esegui comunque", oppure
-- Fai click destro su feathertex.exe -> Proprieta' -> spunta "Annulla blocco" (Unblock) -> OK, oppure
-- In Impostazioni -> App -> Impostazioni avanzate app -> "Scegli dove scaricare le app": seleziona "Ovunque".
+Note on Windows SmartScreen ("unrecognized app"):
+If Windows blocks launching feathertex.exe because it was downloaded without a commercial signature:
+- Click "More info" -> "Run anyway", or
+- Right-click feathertex.exe -> Properties -> check "Unblock" -> OK, or
+- In Settings -> Apps -> Advanced app settings -> "Choose where to get apps": select "Anywhere".
 "@ | Set-Content -Encoding UTF8 "$BundleDir\README-Windows.txt"
 
     $DistDir = Join-Path $RootDir "dist"
@@ -77,7 +77,7 @@ Se Windows blocca l'avvio di feathertex.exe perche' scaricato da Internet senza 
     Compress-Archive -Path "$BundleDir\*" -DestinationPath $OutZip
 
     Remove-Item $StageDir -Recurse -Force
-    Write-Host "Pacchetto Windows creato: $OutZip"
+    Write-Host "Created Windows package: $OutZip"
 }
 finally {
     if ($TempCertPath -and (Test-Path $TempCertPath)) {

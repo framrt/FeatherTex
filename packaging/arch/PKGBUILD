@@ -1,8 +1,8 @@
 # Maintainer: FeatherTex Contributors
 pkgname=feathertex
-pkgver=0.1.7
+pkgver=0.1.8
 pkgrel=1
-pkgdesc="Editor LaTeX leggero e moderno in Rust/Iced con anteprima PDF Poppler+Cairo, ricette, Outline e controllo qualità"
+pkgdesc="Lightweight modern LaTeX editor in Rust/Iced with Poppler+Cairo PDF preview, recipes, Outline, and quality checks"
 arch=('x86_64')
 url="https://github.com/framrt/FeatherTex"
 license=('GPL-3.0-or-later')
@@ -14,22 +14,22 @@ makedepends=(
   'cargo'
 )
 optdepends=(
-  'poppler-glib: anteprima PDF integrata ad alte prestazioni (caricata dinamicamente)'
-  'cairo: backend grafico per anteprima PDF in-process'
-  'poppler: fallback anteprima PDF esterna (pdftocairo/pdftoppm/pdfinfo)'
-  'texlive-basic: compilazione pdfLaTeX'
-  'texlive-latexrecommended: pacchetti accademici standard e natbib/booktabs'
-  'texlive-binextra: texcount, chktex, latexdiff, latexmk e synctex'
+  'poppler-glib: high-performance embedded PDF preview (dynamically loaded)'
+  'cairo: graphics backend for in-process PDF rendering'
+  'poppler: external CLI PDF preview fallback (pdftocairo/pdftoppm/pdfinfo)'
+  'texlive-basic: pdfLaTeX compilation'
+  'texlive-latexrecommended: standard academic packages and natbib/booktabs'
+  'texlive-binextra: texcount, chktex, latexdiff, latexmk, and synctex'
   'texlive-mathscience: physics, siunitx, algorithm2e, ebproof'
-  'biber: bibliografia moderna con biblatex'
-  'hunspell: controllo ortografico LaTeX-aware'
-  'hunspell-it: dizionario italiano per hunspell'
-  'hunspell-en_us: dizionario inglese US per hunspell'
-  'wl-clipboard: supporto appunti su Wayland'
+  'biber: modern bibliography management with biblatex'
+  'hunspell: LaTeX-aware spellchecking'
+  'hunspell-it: Italian dictionary for hunspell'
+  'hunspell-en_us: US English dictionary for hunspell'
+  'wl-clipboard: clipboard support on Wayland'
 )
 options=('!lto')
 
-# Per una build da sorgenti remoti (AUR/GitHub Release):
+# For building from remote sources (AUR/GitHub Release):
 # source=("$pkgname-$pkgver.tar.gz::https://github.com/<USER>/<REPO>/archive/v$pkgver.tar.gz")
 # sha256sums=('SKIP')
 

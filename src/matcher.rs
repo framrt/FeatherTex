@@ -950,50 +950,50 @@ fn build_templates() -> Vec<CompiledTemplate> {
     // ---- Logic ----
     // \forall (V + bar, 2-stroke and 3-stroke variants)
     t.push(compile_tpl(
-        "∀", "\\forall", "\\forall ", "Per ogni (quantificatore universale)", None,
+        "∀", "\\forall", "\\forall ", "For all (universal quantifier)", None,
         vec![poly(&[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]), line(0.22, 0.45, 0.78, 0.45)],
     ));
     t.push(compile_tpl(
-        "∀", "\\forall", "\\forall ", "Per ogni (quantificatore universale)", None,
+        "∀", "\\forall", "\\forall ", "For all (universal quantifier)", None,
         vec![line(0.0, 0.0, 0.5, 1.0), line(1.0, 0.0, 0.5, 1.0), line(0.22, 0.45, 0.78, 0.45)],
     ));
     // \exists (backwards E)
     t.push(compile_tpl(
-        "∃", "\\exists", "\\exists ", "Esiste (quantificatore esistenziale)", None,
+        "∃", "\\exists", "\\exists ", "There exists (existential quantifier)", None,
         vec![poly(&[(0.1, 0.0), (0.9, 0.0), (0.9, 1.0), (0.1, 1.0)]), line(0.15, 0.5, 0.9, 0.5)],
     ));
     t.push(compile_tpl(
-        "∃", "\\exists", "\\exists ", "Esiste (quantificatore esistenziale)", None,
+        "∃", "\\exists", "\\exists ", "There exists (existential quantifier)", None,
         vec![line(0.1, 0.0, 0.9, 0.0), line(0.9, 0.0, 0.9, 1.0), line(0.1, 1.0, 0.9, 1.0), line(0.15, 0.5, 0.9, 0.5)],
     ));
     // \neg
     t.push(compile_tpl(
-        "¬", "\\neg", "\\neg ", "Negazione logica", None,
+        "¬", "\\neg", "\\neg ", "Logical negation", None,
         vec![poly(&[(0.0, 0.35), (1.0, 0.35), (1.0, 0.85)])],
     ));
     // \land
     t.push(compile_tpl(
-        "∧", "\\land", "\\land ", "Congiunzione logica (AND)", None,
+        "∧", "\\land", "\\land ", "Logical conjunction (AND)", None,
         vec![poly(&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)])],
     ));
     // \lor
     t.push(compile_tpl(
-        "∨", "\\lor", "\\lor ", "Disgiunzione logica (OR)", None,
+        "∨", "\\lor", "\\lor ", "Logical disjunction (OR)", None,
         vec![poly(&[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)])],
     ));
     // \to
     t.push(compile_tpl(
-        "→", "\\to", "\\to ", "Freccia a destra / implica", None,
+        "→", "\\to", "\\to ", "Right arrow / maps to", None,
         vec![line(0.0, 0.5, 1.0, 0.5), poly(&[(0.65, 0.2), (1.0, 0.5), (0.65, 0.8)])],
     ));
     // \leftarrow
     t.push(compile_tpl(
-        "←", "\\leftarrow", "\\leftarrow ", "Freccia a sinistra", None,
+        "←", "\\leftarrow", "\\leftarrow ", "Left arrow", None,
         vec![line(1.0, 0.5, 0.0, 0.5), poly(&[(0.35, 0.2), (0.0, 0.5), (0.35, 0.8)])],
     ));
     // \leftrightarrow
     t.push(compile_tpl(
-        "↔", "\\leftrightarrow", "\\leftrightarrow ", "Freccia bidirezionale", None,
+        "↔", "\\leftrightarrow", "\\leftrightarrow ", "Left-right arrow", None,
         vec![
             line(0.0, 0.5, 1.0, 0.5),
             poly(&[(0.28, 0.25), (0.0, 0.5), (0.28, 0.75)]),
@@ -1002,7 +1002,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \Rightarrow
     t.push(compile_tpl(
-        "⇒", "\\Rightarrow", "\\Rightarrow ", "Implicazione logica", None,
+        "⇒", "\\Rightarrow", "\\Rightarrow ", "Logical implication", None,
         vec![
             line(0.0, 0.35, 0.82, 0.35),
             line(0.0, 0.65, 0.82, 0.65),
@@ -1011,7 +1011,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \Leftrightarrow
     t.push(compile_tpl(
-        "⇔", "\\Leftrightarrow", "\\Leftrightarrow ", "Se e solo se (equivalenza)", None,
+        "⇔", "\\Leftrightarrow", "\\Leftrightarrow ", "If and only if (equivalence)", None,
         vec![
             line(0.18, 0.35, 0.82, 0.35),
             line(0.18, 0.65, 0.82, 0.65),
@@ -1021,7 +1021,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \mapsto
     t.push(compile_tpl(
-        "↦", "\\mapsto", "\\mapsto ", "Mappa elemento (mapsto)", None,
+        "↦", "\\mapsto", "\\mapsto ", "Maps element to (mapsto)", None,
         vec![
             line(0.0, 0.25, 0.0, 0.75),
             line(0.0, 0.5, 1.0, 0.5),
@@ -1030,49 +1030,49 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \vdash
     t.push(compile_tpl(
-        "⊢", "\\vdash", "\\vdash ", "Derivabilità sintattica", None,
+        "⊢", "\\vdash", "\\vdash ", "Syntactic entailment (turnstile)", None,
         vec![line(0.1, 0.0, 0.1, 1.0), line(0.1, 0.5, 0.9, 0.5)],
     ));
     // \models
     t.push(compile_tpl(
-        "⊨", "\\models", "\\models ", "Soddisfacibilità semantica", None,
+        "⊨", "\\models", "\\models ", "Semantic entailment (models)", None,
         vec![line(0.1, 0.0, 0.1, 1.0), line(0.1, 0.35, 0.9, 0.35), line(0.1, 0.65, 0.9, 0.65)],
     ));
     // \top
     t.push(compile_tpl(
-        "⊤", "\\top", "\\top ", "Vero / elemento massimo (top)", None,
+        "⊤", "\\top", "\\top ", "Truth / top element (top)", None,
         vec![line(0.0, 0.1, 1.0, 0.1), line(0.5, 0.1, 0.5, 1.0)],
     ));
     // \bot
     t.push(compile_tpl(
-        "⊥", "\\bot", "\\bot ", "Falso / perpendicolare (bottom)", None,
+        "⊥", "\\bot", "\\bot ", "Falsity / perpendicular (bottom)", None,
         vec![line(0.5, 0.0, 0.5, 0.9), line(0.0, 0.9, 1.0, 0.9)],
     ));
     // \equiv
     t.push(compile_tpl(
-        "≡", "\\equiv", "\\equiv ", "Equivalente / congruo", None,
+        "≡", "\\equiv", "\\equiv ", "Equivalent / congruent", None,
         vec![line(0.0, 0.2, 1.0, 0.2), line(0.0, 0.5, 1.0, 0.5), line(0.0, 0.8, 1.0, 0.8)],
     ));
     // \Box
     t.push(compile_tpl(
-        "□", "\\Box", "\\Box ", "Quadrato / scelta / QED", Some("amssymb"),
+        "□", "\\Box", "\\Box ", "Box / necessity / QED", Some("amssymb"),
         vec![poly(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)])],
     ));
     // \Diamond
     t.push(compile_tpl(
-        "◇", "\\Diamond", "\\Diamond ", "Rombo / possibilità", Some("amssymb"),
+        "◇", "\\Diamond", "\\Diamond ", "Diamond / possibility", Some("amssymb"),
         vec![poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5), (0.5, 0.0)])],
     ));
 
     // ---- Sets & Relations ----
     // \in (C + horizontal bar)
     t.push(compile_tpl(
-        "∈", "\\in", "\\in ", "Appartiene a", None,
+        "∈", "\\in", "\\in ", "Element of", None,
         vec![arc(0.55, 0.5, 0.45, 0.48, 285.0, 75.0, 18), line(0.1, 0.5, 0.95, 0.5)],
     ));
     // \notin
     t.push(compile_tpl(
-        "∉", "\\notin", "\\notin ", "Non appartiene a", None,
+        "∉", "\\notin", "\\notin ", "Not an element of", None,
         vec![
             arc(0.55, 0.5, 0.45, 0.48, 285.0, 75.0, 18),
             line(0.1, 0.5, 0.95, 0.5),
@@ -1081,27 +1081,27 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \subset
     t.push(compile_tpl(
-        "⊂", "\\subset", "\\subset ", "Sottoinsieme proprio", None,
+        "⊂", "\\subset", "\\subset ", "Proper subset", None,
         vec![arc(0.6, 0.5, 0.5, 0.45, 290.0, 70.0, 18)],
     ));
     // \subseteq
     t.push(compile_tpl(
-        "⊆", "\\subseteq", "\\subseteq ", "Sottoinsieme o uguale", None,
+        "⊆", "\\subseteq", "\\subseteq ", "Subset or equal", None,
         vec![arc(0.6, 0.38, 0.5, 0.36, 290.0, 70.0, 18), line(0.12, 0.92, 0.92, 0.92)],
     ));
     // \supset
     t.push(compile_tpl(
-        "⊃", "\\supset", "\\supset ", "Sovrainsieme proprio", None,
+        "⊃", "\\supset", "\\supset ", "Proper superset", None,
         vec![arc(0.4, 0.5, 0.5, 0.45, -110.0, 110.0, 18)],
     ));
     // \supseteq
     t.push(compile_tpl(
-        "⊇", "\\supseteq", "\\supseteq ", "Sovrainsieme o uguale", None,
+        "⊇", "\\supseteq", "\\supseteq ", "Superset or equal", None,
         vec![arc(0.4, 0.38, 0.5, 0.36, -110.0, 110.0, 18), line(0.08, 0.92, 0.88, 0.92)],
     ));
     // \cup
     t.push(compile_tpl(
-        "∪", "\\cup", "\\cup ", "Unione insiemistica", None,
+        "∪", "\\cup", "\\cup ", "Set union", None,
         vec![{
             let mut v = vec![(0.05, 0.0)];
             v.extend(arc(0.5, 0.55, 0.45, 0.45, 180.0, 0.0, 16));
@@ -1111,7 +1111,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \cap
     t.push(compile_tpl(
-        "∩", "\\cap", "\\cap ", "Intersezione insiemistica", None,
+        "∩", "\\cap", "\\cap ", "Set intersection", None,
         vec![{
             let mut v = vec![(0.05, 1.0)];
             v.extend(arc(0.5, 0.45, 0.45, 0.45, 180.0, 360.0, 16));
@@ -1121,47 +1121,47 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \emptyset
     t.push(compile_tpl(
-        "∅", "\\emptyset", "\\emptyset", "Insieme vuoto", None,
+        "∅", "\\emptyset", "\\emptyset", "Empty set", None,
         vec![arc(0.5, 0.5, 0.42, 0.42, 0.0, 360.0, 22), line(0.88, 0.05, 0.12, 0.95)],
     ));
     // \setminus
     t.push(compile_tpl(
-        "∖", "\\setminus", "\\setminus ", "Differenza insiemistica", None,
+        "∖", "\\setminus", "\\setminus ", "Set difference", None,
         vec![line(0.15, 0.05, 0.85, 0.95)],
     ));
     // \sqsubseteq
     t.push(compile_tpl(
-        "⊑", "\\sqsubseteq", "\\sqsubseteq ", "Ordine parziale / reticolo", Some("amssymb"),
+        "⊑", "\\sqsubseteq", "\\sqsubseteq ", "Square subset / lattice order", Some("amssymb"),
         vec![poly(&[(0.9, 0.05), (0.1, 0.05), (0.1, 0.72), (0.9, 0.72)]), line(0.1, 0.95, 0.9, 0.95)],
     ));
     // \sqcup
     t.push(compile_tpl(
-        "⊔", "\\sqcup", "\\sqcup ", "Estremo superiore (join)", None,
+        "⊔", "\\sqcup", "\\sqcup ", "Least upper bound (join)", None,
         vec![poly(&[(0.1, 0.05), (0.1, 0.95), (0.9, 0.95), (0.9, 0.05)])],
     ));
     // \sqcap
     t.push(compile_tpl(
-        "⊓", "\\sqcap", "\\sqcap ", "Estremo inferiore (meet)", None,
+        "⊓", "\\sqcap", "\\sqcap ", "Greatest lower bound (meet)", None,
         vec![poly(&[(0.1, 0.95), (0.1, 0.05), (0.9, 0.05), (0.9, 0.95)])],
     ));
     // \le
     t.push(compile_tpl(
-        "≤", "\\le", "\\le ", "Minore o uguale", None,
+        "≤", "\\le", "\\le ", "Less than or equal", None,
         vec![poly(&[(0.9, 0.05), (0.1, 0.42), (0.9, 0.75)]), line(0.1, 0.95, 0.9, 0.95)],
     ));
     // \ge
     t.push(compile_tpl(
-        "≥", "\\ge", "\\ge ", "Maggiore o uguale", None,
+        "≥", "\\ge", "\\ge ", "Greater than or equal", None,
         vec![poly(&[(0.1, 0.05), (0.9, 0.42), (0.1, 0.75)]), line(0.1, 0.95, 0.9, 0.95)],
     ));
     // \neq
     t.push(compile_tpl(
-        "≠", "\\neq", "\\neq ", "Diverso da", None,
+        "≠", "\\neq", "\\neq ", "Not equal to", None,
         vec![line(0.05, 0.35, 0.95, 0.35), line(0.05, 0.65, 0.95, 0.65), line(0.75, 0.05, 0.25, 0.95)],
     ));
     // \approx
     t.push(compile_tpl(
-        "≈", "\\approx", "\\approx ", "Circa uguale", None,
+        "≈", "\\approx", "\\approx ", "Approximately equal", None,
         vec![
             poly(&[(0.0, 0.32), (0.25, 0.15), (0.5, 0.32), (0.75, 0.48), (1.0, 0.32)]),
             poly(&[(0.0, 0.72), (0.25, 0.55), (0.5, 0.72), (0.75, 0.88), (1.0, 0.72)]),
@@ -1169,12 +1169,12 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \sim
     t.push(compile_tpl(
-        "∼", "\\sim", "\\sim ", "Simile / equivalente", None,
+        "∼", "\\sim", "\\sim ", "Similar / distributed as", None,
         vec![poly(&[(0.0, 0.55), (0.25, 0.3), (0.5, 0.5), (0.75, 0.7), (1.0, 0.45)])],
     ));
     // \cong
     t.push(compile_tpl(
-        "≅", "\\cong", "\\cong ", "Congruente / isomorfo", None,
+        "≅", "\\cong", "\\cong ", "Congruent / isomorphic", None,
         vec![
             poly(&[(0.0, 0.25), (0.25, 0.1), (0.5, 0.25), (0.75, 0.4), (1.0, 0.25)]),
             line(0.0, 0.58, 1.0, 0.58),
@@ -1183,40 +1183,40 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \parallel
     t.push(compile_tpl(
-        "∥", "\\parallel", "\\parallel ", "Parallelo / norma", None,
+        "∥", "\\parallel", "\\parallel ", "Parallel / norm", None,
         vec![line(0.35, 0.0, 0.35, 1.0), line(0.65, 0.0, 0.65, 1.0)],
     ));
     // \ll and \gg
     t.push(compile_tpl(
-        "≪", "\\ll", "\\ll ", "Molto minore", None,
+        "≪", "\\ll", "\\ll ", "Much less than", None,
         vec![poly(&[(0.55, 0.1), (0.05, 0.5), (0.55, 0.9)]), poly(&[(0.95, 0.1), (0.45, 0.5), (0.95, 0.9)])],
     ));
     t.push(compile_tpl(
-        "≫", "\\gg", "\\gg ", "Molto maggiore", None,
+        "≫", "\\gg", "\\gg ", "Much greater than", None,
         vec![poly(&[(0.05, 0.1), (0.55, 0.5), (0.05, 0.9)]), poly(&[(0.45, 0.1), (0.95, 0.5), (0.45, 0.9)])],
     ));
 
     // ---- Operators, Calculus & Blackboard ----
     // \sum
     t.push(compile_tpl(
-        "∑", "\\sum", "\\sum_{i=1}^{n} ", "Sommatoria", None,
+        "∑", "\\sum", "\\sum_{i=1}^{n} ", "Summation", None,
         vec![poly(&[(0.95, 0.0), (0.05, 0.0), (0.55, 0.5), (0.05, 1.0), (0.95, 1.0)])],
     ));
     // \prod
     t.push(compile_tpl(
-        "∏", "\\prod", "\\prod_{i=1}^{n} ", "Produttoria", None,
+        "∏", "\\prod", "\\prod_{i=1}^{n} ", "Product", None,
         vec![line(0.0, 0.05, 1.0, 0.05), line(0.22, 0.05, 0.22, 1.0), line(0.78, 0.05, 0.78, 1.0)],
     ));
     // \int
     t.push(compile_tpl(
-        "∫", "\\int", "\\int_{a}^{b} ", "Integrale", None,
+        "∫", "\\int", "\\int_{a}^{b} ", "Integral", None,
         vec![poly(&[
             (0.72, 0.06), (0.60, 0.0), (0.50, 0.08), (0.48, 0.50), (0.46, 0.92), (0.36, 1.0), (0.24, 0.94),
         ])],
     ));
     // \oint
     t.push(compile_tpl(
-        "∮", "\\oint", "\\oint_{C} ", "Integrale di linea chiuso", None,
+        "∮", "\\oint", "\\oint_{C} ", "Contour integral", None,
         vec![
             poly(&[(0.72, 0.06), (0.60, 0.0), (0.50, 0.08), (0.48, 0.50), (0.46, 0.92), (0.36, 1.0), (0.24, 0.94)]),
             arc(0.48, 0.5, 0.24, 0.22, 0.0, 360.0, 18),
@@ -1224,7 +1224,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \infty (figure 8 horizontal)
     t.push(compile_tpl(
-        "∞", "\\infty", "\\infty", "Infinito", None,
+        "∞", "\\infty", "\\infty", "Infinity", None,
         vec![(0..=32)
             .map(|i| {
                 let a = (i as f32 / 32.0) * 2.0 * PI;
@@ -1235,7 +1235,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \partial
     t.push(compile_tpl(
-        "∂", "\\partial", "\\partial ", "Derivata parziale", None,
+        "∂", "\\partial", "\\partial ", "Partial derivative", None,
         vec![{
             let mut v = arc(0.5, 0.42, 0.36, 0.4, 210.0, 420.0, 14);
             v.extend(arc(0.46, 0.7, 0.32, 0.28, 30.0, 360.0, 16));
@@ -1244,42 +1244,42 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \nabla
     t.push(compile_tpl(
-        "∇", "\\nabla", "\\nabla ", "Gradiente / operatore nabla", None,
+        "∇", "\\nabla", "\\nabla ", "Gradient / nabla operator", None,
         vec![poly(&[(0.0, 0.05), (1.0, 0.05), (0.5, 0.95), (0.0, 0.05)])],
     ));
     // \sqrt
     t.push(compile_tpl(
-        "√", "\\sqrt{}", "\\sqrt{}", "Radice quadrata", None,
+        "√", "\\sqrt{}", "\\sqrt{}", "Square root", None,
         vec![poly(&[(0.0, 0.6), (0.22, 0.95), (0.45, 0.05), (1.0, 0.05)])],
     ));
     // \pm
     t.push(compile_tpl(
-        "±", "\\pm", "\\pm ", "Più o meno", None,
+        "±", "\\pm", "\\pm ", "Plus or minus", None,
         vec![line(0.5, 0.05, 0.5, 0.68), line(0.15, 0.36, 0.85, 0.36), line(0.15, 0.92, 0.85, 0.92)],
     ));
     // \times
     t.push(compile_tpl(
-        "×", "\\times", "\\times ", "Prodotto cartesiano / per", None,
+        "×", "\\times", "\\times ", "Multiplication / cross / Cartesian product", None,
         vec![line(0.1, 0.1, 0.9, 0.9), line(0.9, 0.1, 0.1, 0.9)],
     ));
     // \div
     t.push(compile_tpl(
-        "÷", "\\div", "\\div ", "Divisione", None,
+        "÷", "\\div", "\\div ", "Division", None,
         vec![line(0.05, 0.5, 0.95, 0.5), line(0.47, 0.15, 0.53, 0.21), line(0.47, 0.79, 0.53, 0.85)],
     ));
     // \cdot (dot)
     t.push(compile_tpl(
-        "·", "\\cdot", "\\cdot ", "Prodotto scalare / punto centrale", None,
+        "·", "\\cdot", "\\cdot ", "Dot product / centered dot", None,
         vec![vec![(0.5, 0.5)]],
     ));
     // \circ
     t.push(compile_tpl(
-        "∘", "\\circ", "\\circ ", "Composizione di funzioni", None,
+        "∘", "\\circ", "\\circ ", "Function composition", None,
         vec![arc(0.5, 0.5, 0.42, 0.42, 0.0, 360.0, 22)],
     ));
     // \oplus
     t.push(compile_tpl(
-        "⊕", "\\oplus", "\\oplus ", "Somma diretta / XOR", None,
+        "⊕", "\\oplus", "\\oplus ", "Direct sum / XOR", None,
         vec![
             arc(0.5, 0.5, 0.45, 0.45, 0.0, 360.0, 22),
             line(0.5, 0.05, 0.5, 0.95),
@@ -1288,7 +1288,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \otimes
     t.push(compile_tpl(
-        "⊗", "\\otimes", "\\otimes ", "Prodotto tensoriale", None,
+        "⊗", "\\otimes", "\\otimes ", "Tensor product", None,
         vec![
             arc(0.5, 0.5, 0.45, 0.45, 0.0, 360.0, 22),
             line(0.18, 0.18, 0.82, 0.82),
@@ -1297,7 +1297,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \mathbb{R}, \mathbb{N}, \mathbb{Z}
     t.push(compile_tpl(
-        "ℝ", "\\mathbb{R}", "\\mathbb{R}", "Insieme dei numeri reali", Some("amssymb"),
+        "ℝ", "\\mathbb{R}", "\\mathbb{R}", "Set of real numbers", Some("amssymb"),
         vec![
             line(0.15, 0.0, 0.15, 1.0),
             line(0.28, 0.0, 0.28, 1.0),
@@ -1305,7 +1305,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
         ],
     ));
     t.push(compile_tpl(
-        "ℕ", "\\mathbb{N}", "\\mathbb{N}", "Insieme dei numeri naturali", Some("amssymb"),
+        "ℕ", "\\mathbb{N}", "\\mathbb{N}", "Set of natural numbers", Some("amssymb"),
         vec![
             line(0.1, 1.0, 0.1, 0.0),
             line(0.1, 0.0, 0.85, 1.0),
@@ -1314,7 +1314,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
         ],
     ));
     t.push(compile_tpl(
-        "ℤ", "\\mathbb{Z}", "\\mathbb{Z}", "Insieme dei numeri interi", Some("amssymb"),
+        "ℤ", "\\mathbb{Z}", "\\mathbb{Z}", "Set of integers", Some("amssymb"),
         vec![
             poly(&[(0.1, 0.05), (0.9, 0.05), (0.1, 0.95), (0.9, 0.95)]),
             line(0.75, 0.05, 0.25, 0.95),
@@ -1322,7 +1322,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \llbracket \rrbracket
     t.push(compile_tpl(
-        "⟦⟧", "\\llbracket \\rrbracket", "\\llbracket  \\rrbracket", "Parentesi semantiche", Some("stmaryrd"),
+        "⟦⟧", "\\llbracket \\rrbracket", "\\llbracket  \\rrbracket", "Semantic brackets", Some("stmaryrd"),
         vec![
             poly(&[(0.4, 0.0), (0.1, 0.0), (0.1, 1.0), (0.4, 1.0)]),
             line(0.25, 0.0, 0.25, 1.0),
@@ -1330,7 +1330,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \rightsquigarrow
     t.push(compile_tpl(
-        "⇝", "\\rightsquigarrow", "\\rightsquigarrow ", "Freccia ondulata (leads to)", Some("amssymb"),
+        "⇝", "\\rightsquigarrow", "\\rightsquigarrow ", "Squiggly arrow (leads to)", Some("amssymb"),
         vec![
             poly(&[(0.0, 0.5), (0.18, 0.35), (0.36, 0.65), (0.54, 0.35), (0.72, 0.65), (0.95, 0.5)]),
             poly(&[(0.72, 0.28), (1.0, 0.5), (0.72, 0.72)]),
@@ -1340,7 +1340,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     // ---- Greek Letters ----
     // \alpha (fish/loop shape, smooth)
     t.push(compile_tpl(
-        "α", "\\alpha", "\\alpha", "Lettera greca alfa", None,
+        "α", "\\alpha", "\\alpha", "Greek letter alpha", None,
         vec![smooth(&[
             (0.96, 0.12), (0.80, 0.55), (0.60, 0.85), (0.35, 0.92), (0.12, 0.75),
             (0.10, 0.40), (0.30, 0.15), (0.55, 0.28), (0.75, 0.62), (0.86, 0.86), (0.98, 0.92),
@@ -1348,7 +1348,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \beta
     t.push(compile_tpl(
-        "β", "\\beta", "\\beta", "Lettera greca beta", None,
+        "β", "\\beta", "\\beta", "Greek letter beta", None,
         vec![poly(&[
             (0.2, 1.0), (0.25, 0.45), (0.35, 0.08), (0.65, 0.02), (0.82, 0.2),
             (0.65, 0.42), (0.42, 0.46), (0.78, 0.55), (0.85, 0.78), (0.58, 0.92), (0.25, 0.85),
@@ -1356,7 +1356,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \gamma
     t.push(compile_tpl(
-        "γ", "\\gamma", "\\gamma", "Lettera greca gamma", None,
+        "γ", "\\gamma", "\\gamma", "Greek letter gamma", None,
         vec![poly(&[
             (0.08, 0.2), (0.28, 0.15), (0.48, 0.55), (0.52, 0.92), (0.42, 0.98),
             (0.38, 0.72), (0.58, 0.42), (0.88, 0.1),
@@ -1364,7 +1364,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \delta
     t.push(compile_tpl(
-        "δ", "\\delta", "\\delta", "Lettera greca delta", None,
+        "δ", "\\delta", "\\delta", "Greek letter delta", None,
         vec![poly(&[
             (0.75, 0.08), (0.42, 0.02), (0.25, 0.18), (0.55, 0.42), (0.82, 0.65),
             (0.72, 0.92), (0.38, 0.96), (0.18, 0.75), (0.32, 0.50), (0.62, 0.48),
@@ -1372,7 +1372,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \varepsilon
     t.push(compile_tpl(
-        "ε", "\\varepsilon", "\\varepsilon", "Lettera greca epsilon", None,
+        "ε", "\\varepsilon", "\\varepsilon", "Greek letter epsilon", None,
         vec![poly(&[
             (0.85, 0.18), (0.55, 0.05), (0.22, 0.22), (0.35, 0.48), (0.72, 0.5),
             (0.35, 0.52), (0.15, 0.75), (0.45, 0.95), (0.85, 0.85),
@@ -1380,29 +1380,29 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \theta
     t.push(compile_tpl(
-        "θ", "\\theta", "\\theta", "Lettera greca theta", None,
+        "θ", "\\theta", "\\theta", "Greek letter theta", None,
         vec![arc(0.5, 0.5, 0.34, 0.48, 0.0, 360.0, 22), line(0.16, 0.5, 0.84, 0.5)],
     ));
     // \lambda
     t.push(compile_tpl(
-        "λ", "\\lambda", "\\lambda", "Lettera greca lambda", None,
+        "λ", "\\lambda", "\\lambda", "Greek letter lambda", None,
         vec![line(0.18, 0.05, 0.85, 0.98), line(0.52, 0.50, 0.12, 0.98)],
     ));
     // \mu
     t.push(compile_tpl(
-        "μ", "\\mu", "\\mu", "Lettera greca mu", None,
+        "μ", "\\mu", "\\mu", "Greek letter mu", None,
         vec![poly(&[
             (0.15, 1.0), (0.22, 0.15), (0.22, 0.68), (0.48, 0.80), (0.75, 0.62), (0.80, 0.18), (0.82, 0.78), (0.95, 0.80),
         ])],
     ));
     // \pi
     t.push(compile_tpl(
-        "π", "\\pi", "\\pi", "Lettera greca pi greco", None,
+        "π", "\\pi", "\\pi", "Greek letter pi", None,
         vec![line(0.05, 0.22, 0.95, 0.22), line(0.32, 0.22, 0.28, 0.92), line(0.70, 0.22, 0.72, 0.92)],
     ));
     // \rho
     t.push(compile_tpl(
-        "ρ", "\\rho", "\\rho", "Lettera greca rho", None,
+        "ρ", "\\rho", "\\rho", "Greek letter rho", None,
         vec![{
             let mut v = vec![(0.22, 1.0), (0.25, 0.45)];
             v.extend(arc(0.52, 0.36, 0.30, 0.30, 180.0, 540.0, 18));
@@ -1411,7 +1411,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \sigma
     t.push(compile_tpl(
-        "σ", "\\sigma", "\\sigma", "Lettera greca sigma", None,
+        "σ", "\\sigma", "\\sigma", "Greek letter sigma", None,
         vec![{
             let mut v = vec![(0.95, 0.22), (0.48, 0.22)];
             v.extend(arc(0.45, 0.58, 0.34, 0.34, 270.0, 630.0, 18));
@@ -1420,17 +1420,17 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \tau
     t.push(compile_tpl(
-        "τ", "\\tau", "\\tau", "Lettera greca tau", None,
+        "τ", "\\tau", "\\tau", "Greek letter tau", None,
         vec![line(0.1, 0.22, 0.9, 0.22), poly(&[(0.52, 0.22), (0.48, 0.88), (0.68, 0.92)])],
     ));
     // \varphi / \phi
     t.push(compile_tpl(
-        "φ", "\\varphi", "\\varphi", "Lettera greca phi", None,
+        "φ", "\\varphi", "\\varphi", "Greek letter phi", None,
         vec![arc(0.5, 0.48, 0.38, 0.32, 0.0, 360.0, 20), line(0.56, 0.0, 0.44, 1.0)],
     ));
     // \psi
     t.push(compile_tpl(
-        "ψ", "\\psi", "\\psi", "Lettera greca psi", None,
+        "ψ", "\\psi", "\\psi", "Greek letter psi", None,
         vec![
             poly(&[(0.12, 0.18), (0.22, 0.62), (0.50, 0.72), (0.78, 0.62), (0.88, 0.18)]),
             line(0.50, 0.02, 0.50, 1.0),
@@ -1438,7 +1438,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \omega
     t.push(compile_tpl(
-        "ω", "\\omega", "\\omega", "Lettera greca omega", None,
+        "ω", "\\omega", "\\omega", "Greek letter omega", None,
         vec![poly(&[
             (0.12, 0.25), (0.08, 0.72), (0.28, 0.88), (0.50, 0.58),
             (0.50, 0.42), (0.50, 0.65), (0.72, 0.88), (0.92, 0.72), (0.88, 0.25),
@@ -1446,22 +1446,22 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \Delta
     t.push(compile_tpl(
-        "Δ", "\\Delta", "\\Delta", "Delta maiuscola", None,
+        "Δ", "\\Delta", "\\Delta", "Capital Delta", None,
         vec![poly(&[(0.5, 0.05), (0.05, 0.95), (0.95, 0.95), (0.5, 0.05)])],
     ));
     // \Gamma
     t.push(compile_tpl(
-        "Γ", "\\Gamma", "\\Gamma", "Gamma maiuscola", None,
+        "Γ", "\\Gamma", "\\Gamma", "Capital Gamma", None,
         vec![poly(&[(0.2, 0.98), (0.2, 0.05), (0.88, 0.05)])],
     ));
     // \Sigma
     t.push(compile_tpl(
-        "Σ", "\\Sigma", "\\Sigma", "Sigma maiuscola", None,
+        "Σ", "\\Sigma", "\\Sigma", "Capital Sigma", None,
         vec![poly(&[(0.9, 0.05), (0.1, 0.05), (0.52, 0.5), (0.1, 0.95), (0.9, 0.95)])],
     ));
     // \Omega
     t.push(compile_tpl(
-        "Ω", "\\Omega", "\\Omega", "Omega maiuscola", None,
+        "Ω", "\\Omega", "\\Omega", "Capital Omega", None,
         vec![{
             let mut v = vec![(0.08, 0.92), (0.34, 0.92)];
             v.extend(arc(0.5, 0.45, 0.40, 0.40, 130.0, 410.0, 20));
@@ -1472,7 +1472,7 @@ fn build_templates() -> Vec<CompiledTemplate> {
     ));
     // \Phi
     t.push(compile_tpl(
-        "Φ", "\\Phi", "\\Phi", "Phi maiuscola", None,
+        "Φ", "\\Phi", "\\Phi", "Capital Phi", None,
         vec![arc(0.5, 0.5, 0.42, 0.30, 0.0, 360.0, 20), line(0.5, 0.0, 0.5, 1.0)],
     ));
 
@@ -1483,86 +1483,86 @@ fn build_templates() -> Vec<CompiledTemplate> {
 fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
     // ---- Proportional & relations ----
     t.push(compile_tpl(
-        "∝", "\\propto", "\\propto ", "Proporzionale a", None,
+        "∝", "\\propto", "\\propto ", "Proportional to", None,
         vec![smooth(&[
             (0.96, 0.22), (0.70, 0.30), (0.50, 0.50), (0.30, 0.72), (0.12, 0.70),
             (0.04, 0.50), (0.12, 0.30), (0.30, 0.28), (0.50, 0.50), (0.70, 0.70), (0.96, 0.78),
         ], 2)],
     ));
     t.push(compile_tpl(
-        "∝", "\\propto", "\\propto ", "Proporzionale a", None,
+        "∝", "\\propto", "\\propto ", "Proportional to", None,
         vec![smooth(&[
             (0.98, 0.05), (0.75, 0.22), (0.50, 0.50), (0.30, 0.70), (0.10, 0.70),
             (0.02, 0.50), (0.10, 0.32), (0.30, 0.32), (0.50, 0.50), (0.75, 0.80), (0.98, 0.95),
         ], 2)],
     ));
     t.push(compile_tpl(
-        "<", "<", "< ", "Minore", None,
+        "<", "<", "< ", "Less than", None,
         vec![poly(&[(0.9, 0.1), (0.1, 0.5), (0.9, 0.9)])],
     ));
     t.push(compile_tpl(
-        ">", ">", "> ", "Maggiore", None,
+        ">", ">", "> ", "Greater than", None,
         vec![poly(&[(0.1, 0.1), (0.9, 0.5), (0.1, 0.9)])],
     ));
     t.push(compile_tpl(
-        "=", "=", "= ", "Uguale", None,
+        "=", "=", "= ", "Equals", None,
         vec![line(0.0, 0.35, 1.0, 0.35), line(0.0, 0.65, 1.0, 0.65)],
     ));
     t.push(compile_tpl(
-        "≃", "\\simeq", "\\simeq ", "Asintoticamente uguale / omotopo", None,
+        "≃", "\\simeq", "\\simeq ", "Asymptotically equal / homotopic", None,
         vec![
             smooth(&[(0.0, 0.40), (0.25, 0.18), (0.5, 0.35), (0.75, 0.52), (1.0, 0.30)], 2),
             line(0.0, 0.80, 1.0, 0.80),
         ],
     ));
     t.push(compile_tpl(
-        "≺", "\\prec", "\\prec ", "Precede", None,
+        "≺", "\\prec", "\\prec ", "Precedes", None,
         vec![smooth(&[(0.95, 0.05), (0.55, 0.40), (0.05, 0.5), (0.55, 0.60), (0.95, 0.95)], 1)],
     ));
     t.push(compile_tpl(
-        "≻", "\\succ", "\\succ ", "Segue", None,
+        "≻", "\\succ", "\\succ ", "Succeeds", None,
         vec![smooth(&[(0.05, 0.05), (0.45, 0.40), (0.95, 0.5), (0.45, 0.60), (0.05, 0.95)], 1)],
     ));
     t.push(compile_tpl(
-        "∋", "\\ni", "\\ni ", "Contiene come elemento", None,
+        "∋", "\\ni", "\\ni ", "Contains as member", None,
         vec![arc(0.45, 0.5, 0.45, 0.48, -105.0, 105.0, 18), line(0.05, 0.5, 0.9, 0.5)],
     ));
     t.push(compile_tpl(
-        "∣", "\\mid", "\\mid ", "Divide / tale che", None,
+        "∣", "\\mid", "\\mid ", "Divides / such that", None,
         vec![line(0.5, 0.0, 0.5, 1.0)],
     ));
     t.push(compile_tpl(
-        "∓", "\\mp", "\\mp ", "Meno o più", None,
+        "∓", "\\mp", "\\mp ", "Minus or plus", None,
         vec![line(0.15, 0.08, 0.85, 0.08), line(0.5, 0.32, 0.5, 0.95), line(0.15, 0.64, 0.85, 0.64)],
     ));
     t.push(compile_tpl(
-        "∠", "\\angle", "\\angle ", "Angolo", None,
+        "∠", "\\angle", "\\angle ", "Angle", None,
         vec![poly(&[(0.95, 0.05), (0.05, 0.95), (0.95, 0.95)])],
     ));
     t.push(compile_tpl(
-        "△", "\\triangle", "\\triangle ", "Triangolo", None,
+        "△", "\\triangle", "\\triangle ", "Triangle", None,
         vec![poly(&[(0.5, 0.1), (0.05, 0.9), (0.95, 0.9), (0.5, 0.1)])],
     ));
     t.push(compile_tpl(
-        "✓", "\\checkmark", "\\checkmark ", "Spunta", Some("amssymb"),
+        "✓", "\\checkmark", "\\checkmark ", "Checkmark", Some("amssymb"),
         vec![poly(&[(0.05, 0.55), (0.35, 0.92), (0.95, 0.05)])],
     ));
     t.push(compile_tpl(
-        "†", "\\dagger", "\\dagger ", "Croce / aggiunto (dagger)", None,
+        "†", "\\dagger", "\\dagger ", "Dagger / adjoint", None,
         vec![line(0.5, 0.0, 0.5, 1.0), line(0.15, 0.28, 0.85, 0.28)],
     ));
 
     // ---- Arrows ----
     t.push(compile_tpl(
-        "↑", "\\uparrow", "\\uparrow ", "Freccia in alto", None,
+        "↑", "\\uparrow", "\\uparrow ", "Up arrow", None,
         vec![line(0.5, 1.0, 0.5, 0.0), poly(&[(0.2, 0.32), (0.5, 0.0), (0.8, 0.32)])],
     ));
     t.push(compile_tpl(
-        "↓", "\\downarrow", "\\downarrow ", "Freccia in basso", None,
+        "↓", "\\downarrow", "\\downarrow ", "Down arrow", None,
         vec![line(0.5, 0.0, 0.5, 1.0), poly(&[(0.2, 0.68), (0.5, 1.0), (0.8, 0.68)])],
     ));
     t.push(compile_tpl(
-        "⇐", "\\Leftarrow", "\\Leftarrow ", "Implicazione inversa", None,
+        "⇐", "\\Leftarrow", "\\Leftarrow ", "Left double arrow (implied by)", None,
         vec![
             line(0.18, 0.35, 1.0, 0.35),
             line(0.18, 0.65, 1.0, 0.65),
@@ -1571,11 +1571,11 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
     ));
     // single-stroke right arrow (line + head drawn without lifting)
     t.push(compile_tpl(
-        "→", "\\to", "\\to ", "Freccia a destra / implica", None,
+        "→", "\\to", "\\to ", "Right arrow / maps to", None,
         vec![poly(&[(0.0, 0.5), (1.0, 0.5), (0.68, 0.22)]), line(1.0, 0.5, 0.68, 0.78)],
     ));
     t.push(compile_tpl(
-        "↪", "\\hookrightarrow", "\\hookrightarrow ", "Inclusione (hook arrow)", None,
+        "↪", "\\hookrightarrow", "\\hookrightarrow ", "Inclusion (hook arrow)", None,
         vec![
             {
                 let mut v = arc(0.14, 0.38, 0.12, 0.12, 270.0, 90.0, 10);
@@ -1588,7 +1588,7 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
 
     // ---- Stars, dots ----
     t.push(compile_tpl(
-        "⋆", "\\star", "\\star ", "Stella", None,
+        "⋆", "\\star", "\\star ", "Star", None,
         vec![(0..=5)
             .map(|k| {
                 let a = (-90.0 + (k as f32) * 144.0) * PI / 180.0;
@@ -1597,66 +1597,66 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
             .collect()],
     ));
     t.push(compile_tpl(
-        "∗", "\\ast", "\\ast ", "Asterisco", None,
+        "∗", "\\ast", "\\ast ", "Asterisk", None,
         vec![line(0.5, 0.0, 0.5, 1.0), line(0.07, 0.25, 0.93, 0.75), line(0.93, 0.25, 0.07, 0.75)],
     ));
     t.push(compile_tpl(
-        "∴", "\\therefore", "\\therefore ", "Quindi", Some("amssymb"),
+        "∴", "\\therefore", "\\therefore ", "Therefore", Some("amssymb"),
         vec![vec![(0.5, 0.1)], vec![(0.1, 0.9)], vec![(0.9, 0.9)]],
     ));
     t.push(compile_tpl(
-        "∵", "\\because", "\\because ", "Poiché", Some("amssymb"),
+        "∵", "\\because", "\\because ", "Because", Some("amssymb"),
         vec![vec![(0.1, 0.1)], vec![(0.9, 0.1)], vec![(0.5, 0.9)]],
     ));
     t.push(compile_tpl(
-        "…", "\\ldots", "\\ldots", "Puntini orizzontali", None,
+        "…", "\\ldots", "\\ldots", "Horizontal ellipsis", None,
         vec![vec![(0.05, 0.5)], vec![(0.5, 0.5)], vec![(0.95, 0.5)]],
     ));
     t.push(compile_tpl(
-        "⋮", "\\vdots", "\\vdots", "Puntini verticali", None,
+        "⋮", "\\vdots", "\\vdots", "Vertical ellipsis", None,
         vec![vec![(0.5, 0.05)], vec![(0.5, 0.5)], vec![(0.5, 0.95)]],
     ));
     t.push(compile_tpl(
-        "⋱", "\\ddots", "\\ddots", "Puntini diagonali", None,
+        "⋱", "\\ddots", "\\ddots", "Diagonal ellipsis", None,
         vec![vec![(0.05, 0.05)], vec![(0.5, 0.5)], vec![(0.95, 0.95)]],
     ));
 
     // ---- Delimiters ----
     t.push(compile_tpl(
-        "⟨", "\\langle", "\\langle ", "Parentesi angolare sinistra", None,
+        "⟨", "\\langle", "\\langle ", "Left angle bracket", None,
         vec![poly(&[(0.7, 0.0), (0.3, 0.5), (0.7, 1.0)])],
     ));
     t.push(compile_tpl(
-        "⟩", "\\rangle", "\\rangle ", "Parentesi angolare destra", None,
+        "⟩", "\\rangle", "\\rangle ", "Right angle bracket", None,
         vec![poly(&[(0.3, 0.0), (0.7, 0.5), (0.3, 1.0)])],
     ));
     t.push(compile_tpl(
-        "⌊", "\\lfloor", "\\lfloor ", "Parte intera inferiore (sx)", None,
+        "⌊", "\\lfloor", "\\lfloor ", "Left floor", None,
         vec![poly(&[(0.3, 0.0), (0.3, 1.0), (0.8, 1.0)])],
     ));
     t.push(compile_tpl(
-        "⌋", "\\rfloor", "\\rfloor ", "Parte intera inferiore (dx)", None,
+        "⌋", "\\rfloor", "\\rfloor ", "Right floor", None,
         vec![poly(&[(0.7, 0.0), (0.7, 1.0), (0.2, 1.0)])],
     ));
     t.push(compile_tpl(
-        "⌈", "\\lceil", "\\lceil ", "Parte intera superiore (sx)", None,
+        "⌈", "\\lceil", "\\lceil ", "Left ceiling", None,
         vec![poly(&[(0.8, 0.0), (0.3, 0.0), (0.3, 1.0)])],
     ));
     t.push(compile_tpl(
-        "⌉", "\\rceil", "\\rceil ", "Parte intera superiore (dx)", None,
+        "⌉", "\\rceil", "\\rceil ", "Right ceiling", None,
         vec![poly(&[(0.2, 0.0), (0.7, 0.0), (0.7, 1.0)])],
     ));
 
     // ---- Calculus / sets extras ----
     t.push(compile_tpl(
-        "∬", "\\iint", "\\iint ", "Integrale doppio", Some("amsmath"),
+        "∬", "\\iint", "\\iint ", "Double integral", Some("amsmath"),
         vec![
             smooth(&[(0.52, 0.06), (0.42, 0.0), (0.34, 0.08), (0.32, 0.50), (0.30, 0.92), (0.22, 1.0), (0.12, 0.94)], 1),
             smooth(&[(0.90, 0.06), (0.80, 0.0), (0.72, 0.08), (0.70, 0.50), (0.68, 0.92), (0.60, 1.0), (0.50, 0.94)], 1),
         ],
     ));
     t.push(compile_tpl(
-        "∄", "\\nexists", "\\nexists ", "Non esiste", Some("amssymb"),
+        "∄", "\\nexists", "\\nexists ", "Does not exist", Some("amssymb"),
         vec![
             poly(&[(0.1, 0.05), (0.9, 0.05), (0.9, 0.95), (0.1, 0.95)]),
             line(0.15, 0.5, 0.9, 0.5),
@@ -1664,11 +1664,11 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
         ],
     ));
     t.push(compile_tpl(
-        "∅", "\\varnothing", "\\varnothing", "Insieme vuoto (variante)", Some("amssymb"),
+        "∅", "\\varnothing", "\\varnothing", "Empty set (variant)", Some("amssymb"),
         vec![arc(0.5, 0.5, 0.40, 0.40, 0.0, 360.0, 22), line(0.95, 0.0, 0.05, 1.0)],
     ));
     t.push(compile_tpl(
-        "ℚ", "\\mathbb{Q}", "\\mathbb{Q}", "Insieme dei numeri razionali", Some("amssymb"),
+        "ℚ", "\\mathbb{Q}", "\\mathbb{Q}", "Set of rational numbers", Some("amssymb"),
         vec![
             arc(0.5, 0.46, 0.42, 0.44, 0.0, 360.0, 22),
             line(0.24, 0.12, 0.24, 0.80),
@@ -1676,18 +1676,18 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
         ],
     ));
     t.push(compile_tpl(
-        "ℂ", "\\mathbb{C}", "\\mathbb{C}", "Insieme dei numeri complessi", Some("amssymb"),
+        "ℂ", "\\mathbb{C}", "\\mathbb{C}", "Set of complex numbers", Some("amssymb"),
         vec![arc(0.55, 0.5, 0.45, 0.48, 300.0, 60.0, 18), line(0.24, 0.12, 0.24, 0.88)],
     ));
     t.push(compile_tpl(
-        "ℓ", "\\ell", "\\ell", "Elle corsiva", None,
+        "ℓ", "\\ell", "\\ell", "Script small l", None,
         vec![smooth(&[
             (0.20, 0.85), (0.50, 0.58), (0.72, 0.22), (0.66, 0.02), (0.50, 0.08),
             (0.40, 0.50), (0.44, 0.92), (0.78, 0.96),
         ], 2)],
     ));
     t.push(compile_tpl(
-        "ℏ", "\\hbar", "\\hbar", "Costante di Planck ridotta", None,
+        "ℏ", "\\hbar", "\\hbar", "Reduced Planck constant", None,
         vec![
             line(0.25, 0.0, 0.25, 1.0),
             smooth(&[(0.25, 0.62), (0.50, 0.45), (0.74, 0.55), (0.76, 1.0)], 2),
@@ -1695,7 +1695,7 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
         ],
     ));
     t.push(compile_tpl(
-        "ℵ", "\\aleph", "\\aleph", "Aleph (cardinalità)", None,
+        "ℵ", "\\aleph", "\\aleph", "Aleph (cardinality)", None,
         vec![
             line(0.15, 0.08, 0.85, 0.92),
             smooth(&[(0.80, 0.05), (0.80, 0.38), (0.58, 0.48)], 1),
@@ -1705,36 +1705,36 @@ fn add_extended_templates(t: &mut Vec<CompiledTemplate>) {
 
     // ---- More Greek ----
     t.push(compile_tpl(
-        "ν", "\\nu", "\\nu", "Lettera greca nu", None,
+        "ν", "\\nu", "\\nu", "Greek letter nu", None,
         vec![smooth(&[(0.08, 0.12), (0.22, 0.12), (0.45, 0.92), (0.80, 0.45), (0.92, 0.08)], 1)],
     ));
     t.push(compile_tpl(
-        "η", "\\eta", "\\eta", "Lettera greca eta", None,
+        "η", "\\eta", "\\eta", "Greek letter eta", None,
         vec![smooth(&[
             (0.08, 0.25), (0.20, 0.18), (0.25, 0.70), (0.25, 0.35), (0.50, 0.18),
             (0.75, 0.30), (0.78, 1.0),
         ], 1)],
     ));
     t.push(compile_tpl(
-        "ζ", "\\zeta", "\\zeta", "Lettera greca zeta", None,
+        "ζ", "\\zeta", "\\zeta", "Greek letter zeta", None,
         vec![smooth(&[
             (0.30, 0.0), (0.78, 0.05), (0.35, 0.35), (0.18, 0.62), (0.35, 0.82),
             (0.66, 0.86), (0.60, 1.0),
         ], 2)],
     ));
     t.push(compile_tpl(
-        "κ", "\\kappa", "\\kappa", "Lettera greca kappa", None,
+        "κ", "\\kappa", "\\kappa", "Greek letter kappa", None,
         vec![line(0.2, 0.1, 0.2, 0.9), poly(&[(0.8, 0.1), (0.25, 0.5), (0.85, 0.9)])],
     ));
     t.push(compile_tpl(
-        "χ", "\\chi", "\\chi", "Lettera greca chi", None,
+        "χ", "\\chi", "\\chi", "Greek letter chi", None,
         vec![
             smooth(&[(0.05, 0.12), (0.22, 0.10), (0.78, 0.90), (0.95, 0.88)], 1),
             line(0.85, 0.10, 0.15, 0.90),
         ],
     ));
     t.push(compile_tpl(
-        "Λ", "\\Lambda", "\\Lambda", "Lambda maiuscola", None,
+        "Λ", "\\Lambda", "\\Lambda", "Capital Lambda", None,
         vec![poly(&[(0.18, 1.0), (0.5, 0.0), (0.82, 1.0)])],
     ));
 }

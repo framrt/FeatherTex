@@ -28,7 +28,7 @@ impl OutlineKind {
     pub fn badge(self) -> &'static str {
         match self {
             OutlineKind::Part => "PRT",
-            OutlineKind::Chapter => "CAP",
+            OutlineKind::Chapter => "CHP",
             OutlineKind::Section => "§",
             OutlineKind::Subsection => "§§",
             OutlineKind::Subsubsection => "§§§",
@@ -78,21 +78,21 @@ pub struct OutlineItem {
 }
 
 const THEOREM_ENVS: &[(&str, &str)] = &[
-    ("theorem", "Teorema"),
-    ("theorem*", "Teorema"),
+    ("theorem", "Theorem"),
+    ("theorem*", "Theorem"),
     ("lemma", "Lemma"),
     ("lemma*", "Lemma"),
-    ("proposition", "Proposizione"),
-    ("proposition*", "Proposizione"),
-    ("corollary", "Corollario"),
-    ("corollary*", "Corollario"),
-    ("definition", "Definizione"),
-    ("definition*", "Definizione"),
-    ("remark", "Osservazione"),
-    ("remark*", "Osservazione"),
-    ("example", "Esempio"),
-    ("example*", "Esempio"),
-    ("conjecture", "Congettura"),
+    ("proposition", "Proposition"),
+    ("proposition*", "Proposition"),
+    ("corollary", "Corollary"),
+    ("corollary*", "Corollary"),
+    ("definition", "Definition"),
+    ("definition*", "Definition"),
+    ("remark", "Remark"),
+    ("remark*", "Remark"),
+    ("example", "Example"),
+    ("example*", "Example"),
+    ("conjecture", "Conjecture"),
     ("claim", "Claim"),
 ];
 
@@ -164,7 +164,7 @@ fn collect_outline_recursive(
     let file_name = file_path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("documento.tex")
+        .unwrap_or("document.tex")
         .to_string();
     let cur_dir = file_path.parent().unwrap_or(root_dir);
 
@@ -243,7 +243,7 @@ fn collect_outline_recursive(
                 } else if !target.trim().is_empty() {
                     out.push(OutlineItem {
                         kind: OutlineKind::Include,
-                        title: format!("{} (non trovato)", target.trim()),
+                        title: format!("{} (not found)", target.trim()),
                         file_path: Some(file_path.to_path_buf()),
                         file_name: file_name.clone(),
                         line_1based,
@@ -608,7 +608,7 @@ impl<'a> RegexParser<'a> {
     fn parse_atom(&mut self) -> Result<RegexNode, String> {
         let ch = self
             .next()
-            .ok_or_else(|| "Espressione regolare incompleta".to_string())?;
+            .ok_or_else(|| "Incomplete regular expression".to_string())?;
         match ch {
             '.' => Ok(RegexNode::Any),
             '^' => Ok(RegexNode::LineStart),
@@ -618,7 +618,7 @@ impl<'a> RegexParser<'a> {
                 self.next_group += 1;
                 let inner = self.parse_expr()?;
                 if self.next() != Some(')') {
-                    return Err("Parentesi '(' non chiusa nella regex".to_string());
+                    return Err("Unclosed '(' in regular expression".to_string());
                 }
                 Ok(RegexNode::Group {
                     index: idx,
@@ -629,7 +629,7 @@ impl<'a> RegexParser<'a> {
             '\\' => {
                 let esc = self
                     .next()
-                    .ok_or_else(|| "Backslash finale '\\' non valido nella regex".to_string())?;
+                    .ok_or_else(|| "Invalid trailing '\\' in regular expression".to_string())?;
                 match esc {
                     'd' | 'D' | 'w' | 'W' | 's' | 'S' => Ok(RegexNode::Shorthand(esc)),
                     'n' => Ok(RegexNode::Literal('\n')),
@@ -638,8 +638,8 @@ impl<'a> RegexParser<'a> {
                     other => Ok(RegexNode::Literal(other)),
                 }
             }
-            '*' | '+' | '?' => Err(format!("Quantificatore '{ch}' senza espressione precedente")),
-            ')' => Err("Parentesi ')' senza apertura".to_string()),
+            '*' | '+' | '?' => Err(format!("Quantifier '{ch}' without preceding expression")),
+            ')' => Err("Unmatched ')' in regular expression".to_string()),
             other => Ok(RegexNode::Literal(other)),
         }
     }
@@ -662,7 +662,7 @@ impl<'a> RegexParser<'a> {
             let start_ch = if ch == '\\' {
                 match self
                     .next()
-                    .ok_or_else(|| "Escape incompleto in [...]".to_string())?
+                    .ok_or_else(|| "Incomplete escape in [...]".to_string())?
                 {
                     'n' => '\n',
                     't' => '\t',
@@ -677,10 +677,10 @@ impl<'a> RegexParser<'a> {
                 self.next(); // consume '-'
                 let end_raw = self
                     .next()
-                    .ok_or_else(|| "Intervallo incompleto in [...]".to_string())?;
+                    .ok_or_else(|| "Incomplete range in [...]".to_string())?;
                 let end_ch = if end_raw == '\\' {
                     self.next()
-                        .ok_or_else(|| "Escape incompleto in [...]".to_string())?
+                        .ok_or_else(|| "Incomplete escape in [...]".to_string())?
                 } else {
                     end_raw
                 };
@@ -697,7 +697,7 @@ impl<'a> RegexParser<'a> {
         }
 
         if !closed {
-            return Err("Parentesi '[' non chiusa nella regex".to_string());
+            return Err("Unclosed '[' in regular expression".to_string());
         }
         Ok(RegexNode::Class { ranges, negated })
     }
@@ -707,7 +707,7 @@ fn compile_regex(pattern: &str) -> Result<(RegexNode, usize), String> {
     let mut parser = RegexParser::new(pattern);
     let node = parser.parse_expr()?;
     if parser.pos < parser.chars.len() {
-        return Err("Parentesi ')' non bilanciata nella regex".to_string());
+        return Err("Unbalanced ')' in regular expression".to_string());
     }
     Ok((node, parser.next_group.saturating_sub(1)))
 }
@@ -1343,7 +1343,7 @@ pub struct BibEntry {
 impl BibEntry {
     pub fn summary(&self) -> String {
         let auth = if self.author.is_empty() {
-            "Autore sconosciuto"
+            "Unknown author"
         } else {
             self.author.as_str()
         };
@@ -1731,7 +1731,7 @@ pub fn collect_project_labels(
                     let loc = if item.from_included_file {
                         format!("{}:{}", item.file_name, item.line_1based)
                     } else {
-                        format!("riga {}", item.line_1based)
+                        format!("line {}", item.line_1based)
                     };
                     let ctx = if current_heading.is_empty() {
                         loc
@@ -1828,7 +1828,7 @@ pub fn prepare_figure_snippet(
     width_ratio: f32,
 ) -> Result<(String, &'static str), String> {
     if !image_path.is_file() {
-        return Err("File immagine non trovato".to_string());
+        return Err("Image file not found".to_string());
     }
     let ext = image_path
         .extension()
@@ -1838,7 +1838,7 @@ pub fn prepare_figure_snippet(
     let stem = image_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("figura");
+        .unwrap_or("figure");
 
     let rel_tex_path = if let Some(tex_p) = active_tex_path {
         if let Some(proj_dir) = tex_p.parent() {
@@ -1851,10 +1851,10 @@ pub fn prepare_figure_snippet(
             } else {
                 let figs_dir = proj_dir.join("figures");
                 std::fs::create_dir_all(&figs_dir)
-                    .map_err(|e| format!("Impossibile creare cartella figures/: {e}"))?;
+                    .map_err(|e| format!("Failed to create figures/ directory: {e}"))?;
                 let file_name = image_path
                     .file_name()
-                    .ok_or_else(|| "Nome immagine non valido".to_string())?;
+                    .ok_or_else(|| "Invalid image file name".to_string())?;
                 let initial_dest = figs_dir.join(file_name);
                 let final_dest =
                     if !initial_dest.exists() || paths_equivalent(image_path, &initial_dest) {
@@ -1874,12 +1874,12 @@ pub fn prepare_figure_snippet(
                             }
                         }
                         chosen.ok_or_else(|| {
-                            "Impossibile trovare un nome univoco nella cartella figures/".to_string()
+                            "Could not find a unique file name in figures/".to_string()
                         })?
                     };
                 if !final_dest.exists() || !paths_equivalent(image_path, &final_dest) {
                     std::fs::copy(image_path, &final_dest)
-                        .map_err(|e| format!("Errore copia immagine in figures/: {e}"))?;
+                        .map_err(|e| format!("Failed to copy image into figures/: {e}"))?;
                 }
                 let final_name = final_dest
                     .file_name()
@@ -1907,7 +1907,7 @@ pub fn prepare_figure_snippet(
         .trim_matches('_')
         .to_string();
     let safe_slug = if slug.is_empty() {
-        "immagine".to_string()
+        "image".to_string()
     } else {
         slug
     };
@@ -1934,8 +1934,8 @@ pub fn prepare_figure_snippet(
 
 pub async fn pick_image_file() -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()
-        .set_title("Inserisci figura (.pdf, .png, .jpg, .svg)")
-        .add_filter("Immagini e Grafici", &["pdf", "png", "jpg", "jpeg", "eps", "svg"])
+        .set_title("Insert Figure (.pdf, .png, .jpg, .svg)")
+        .add_filter("Images and Graphics", &["pdf", "png", "jpg", "jpeg", "eps", "svg"])
         .pick_file()
         .await
         .map(|h| h.path().to_path_buf())
@@ -2003,7 +2003,7 @@ pub fn generate_latex_table(
     out.push_str(&format!("{indent}\\end{{tabular}}\n"));
 
     if wrap_table_env {
-        out.push_str("  \\caption{Didascalia della tabella}\n  \\label{tab:dati}\n\\end{table}\n");
+        out.push_str("  \\caption{Table caption}\n  \\label{tab:data}\n\\end{table}\n");
     }
     out
 }
@@ -2082,15 +2082,24 @@ pub fn classify_bib_identifier(raw: &str) -> Option<BibIdentifier> {
     None
 }
 
-/// Fetches a BibTeX entry from `doi.org` or `arxiv.org` using `curl`.
+/// Fetches a BibTeX entry from `doi.org` or `arxiv.org` using `curl`, falling back to `wget` (and
+/// PowerShell on Windows) if `curl` is unavailable.
 pub async fn fetch_bibtex_entry(raw_input: String) -> Result<(String, BibEntry), String> {
     let ident = classify_bib_identifier(&raw_input).ok_or_else(|| {
-        "Inserisci un DOI valido (es. 10.1145/3581784) o un arXiv ID (es. 1706.03762)".to_string()
+        "Enter a valid DOI (e.g. 10.1145/3581784) or arXiv ID (e.g. 1706.03762)".to_string()
     })?;
 
-    let mut cmd = tokio::process::Command::new("curl");
-    crate::compiler::hide_console_window(&mut cmd);
-    cmd.kill_on_drop(true).args([
+    let (url, accept_header) = match &ident {
+        BibIdentifier::Doi(doi) => (
+            format!("https://doi.org/{doi}"),
+            Some("application/x-bibtex; charset=utf-8"),
+        ),
+        BibIdentifier::Arxiv(arxiv_id) => (format!("https://arxiv.org/bibtex/{arxiv_id}"), None),
+    };
+
+    let mut curl_cmd = tokio::process::Command::new("curl");
+    crate::compiler::hide_console_window(&mut curl_cmd);
+    curl_cmd.kill_on_drop(true).args([
         "-sSL",
         "--fail",
         "--max-time",
@@ -2100,32 +2109,59 @@ pub async fn fetch_bibtex_entry(raw_input: String) -> Result<(String, BibEntry),
         "--proto-redir",
         "=https",
     ]);
-
-    match &ident {
-        BibIdentifier::Doi(doi) => {
-            cmd.args([
-                "-H",
-                "Accept: application/x-bibtex; charset=utf-8",
-                "--",
-                &format!("https://doi.org/{doi}"),
-            ]);
-        }
-        BibIdentifier::Arxiv(arxiv_id) => {
-            cmd.args(["--", &format!("https://arxiv.org/bibtex/{arxiv_id}")]);
-        }
+    if let Some(h) = accept_header {
+        curl_cmd.args(["-H", &format!("Accept: {h}")]);
     }
+    curl_cmd.args(["--", &url]);
 
-    let out = cmd.output().await.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            "curl non è installato nel sistema.".to_string()
-        } else {
-            format!("Impossibile avviare curl: {e}")
+    let out = match curl_cmd.output().await {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut wget_cmd = tokio::process::Command::new("wget");
+            crate::compiler::hide_console_window(&mut wget_cmd);
+            wget_cmd.kill_on_drop(true).args(["-qO-", "--timeout=12"]);
+            if let Some(h) = accept_header {
+                wget_cmd.arg(format!("--header=Accept: {h}"));
+            }
+            wget_cmd.args(["--", &url]);
+
+            match wget_cmd.output().await {
+                Ok(wo) => wo,
+                Err(_we) => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let escaped_url = url.replace('\'', "''");
+                        let ps_script = if let Some(h) = accept_header {
+                            format!(
+                                "(Invoke-WebRequest -UseBasicParsing -TimeoutSec 12 -Headers @{{Accept='{h}'}} -Uri '{escaped_url}').Content"
+                            )
+                        } else {
+                            format!(
+                                "(Invoke-WebRequest -UseBasicParsing -TimeoutSec 12 -Uri '{escaped_url}').Content"
+                            )
+                        };
+                        let mut ps_cmd = tokio::process::Command::new("powershell");
+                        crate::compiler::hide_console_window(&mut ps_cmd);
+                        ps_cmd
+                            .kill_on_drop(true)
+                            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                            .output()
+                            .await
+                            .map_err(|pe| format!("Neither curl, wget, nor PowerShell could fetch BibTeX: {pe}"))?
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    {
+                        return Err("Neither curl nor wget is installed on your system.".to_string());
+                    }
+                }
+            }
         }
-    })?;
+        Err(e) => return Err(format!("Failed to start curl: {e}")),
+    };
 
     if !out.status.success() {
         return Err(
-            "Impossibile scaricare la voce BibTeX (verifica la connessione internet e che il DOI / arXiv ID esista)."
+            "Failed to download BibTeX entry (check your internet connection and verify that the DOI / arXiv ID exists)."
                 .to_string(),
         );
     }
@@ -2133,7 +2169,7 @@ pub async fn fetch_bibtex_entry(raw_input: String) -> Result<(String, BibEntry),
     let bib_raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let parsed = parse_bib_content(&bib_raw);
     let Some(entry) = parsed.into_iter().next() else {
-        return Err("La risposta ricevuta non contiene una voce BibTeX valida.".to_string());
+        return Err("The received response does not contain a valid BibTeX entry.".to_string());
     };
 
     Ok((bib_raw, entry))
@@ -2201,7 +2237,7 @@ pub fn append_bibtex_to_project(
     let bib_path = target_bib.unwrap_or_else(|| project_dir.join("references.bib"));
     if let Some(parent) = bib_path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Impossibile creare cartella bibliografia: {e}"))?;
+            .map_err(|e| format!("Failed to create bibliography directory: {e}"))?;
     }
 
     let existing = std::fs::read_to_string(&bib_path).unwrap_or_default();
@@ -2223,7 +2259,7 @@ pub fn append_bibtex_to_project(
     updated.push('\n');
 
     crate::document::write_file_atomic_sync(&bib_path, updated.as_bytes())
-        .map_err(|e| format!("Errore salvataggio file .bib: {e}"))?;
+        .map_err(|e| format!("Failed to save .bib file: {e}"))?;
     Ok((bib_path, true))
 }
 
@@ -2262,7 +2298,7 @@ mod tests {
         assert!(titles.contains(&("sec:intro", OutlineKind::Label, false)));
         assert!(titles.contains(&("chapters/cap1.tex", OutlineKind::Include, false)));
         assert!(titles.contains(&("Modello Formale", OutlineKind::Subsection, true)));
-        assert!(titles.contains(&("Teorema: Completezza", OutlineKind::Theorem, true)));
+        assert!(titles.contains(&("Theorem: Completezza", OutlineKind::Theorem, true)));
         assert!(titles.contains(&("thm:comp", OutlineKind::Label, true)));
 
         let _ = std::fs::remove_dir_all(&dir);

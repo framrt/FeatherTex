@@ -88,7 +88,7 @@ unsafe fn open_lib(names: &[&CStr]) -> Result<*mut c_void, String> {
         }
     }
     Err(format!(
-        "Libreria non disponibile: {}",
+        "Library unavailable: {}",
         names[0].to_string_lossy()
     ))
 }
@@ -96,7 +96,7 @@ unsafe fn open_lib(names: &[&CStr]) -> Result<*mut c_void, String> {
 unsafe fn load_sym<T: Copy>(lib: *mut c_void, name: &CStr) -> Result<T, String> {
     let ptr = dlsym(lib, name.as_ptr());
     if ptr.is_null() {
-        return Err(format!("Simbolo mancante: {}", name.to_string_lossy()));
+        return Err(format!("Missing symbol: {}", name.to_string_lossy()));
     }
     debug_assert_eq!(std::mem::size_of::<T>(), std::mem::size_of::<*mut c_void>());
     Ok(std::mem::transmute_copy(&ptr))
@@ -188,11 +188,11 @@ impl Drop for CairoCtxGuard {
 
 fn take_gerror(api: &PopplerApi, err: *mut GError) -> String {
     if err.is_null() {
-        return "errore sconosciuto Poppler/GLib".to_string();
+        return "unknown Poppler/GLib error".to_string();
     }
     let msg = unsafe {
         if (*err).message.is_null() {
-            "errore Poppler/GLib".to_string()
+            "Poppler/GLib error".to_string()
         } else {
             CStr::from_ptr((*err).message).to_string_lossy().into_owned()
         }
@@ -208,18 +208,18 @@ fn open_document(api: &'static PopplerApi, pdf_path: &Path) -> Result<PopplerDoc
         std::fs::canonicalize(pdf_path).or_else(|_| {
             std::env::current_dir()
                 .map(|cwd| cwd.join(pdf_path))
-                .map_err(|e| format!("Percorso PDF non valido: {e}"))
+                .map_err(|e| format!("Invalid PDF path: {e}"))
         })?
     };
 
     let c_path = CString::new(abs_path.as_os_str().as_bytes())
-        .map_err(|_| "Percorso PDF contiene byte nulli".to_string())?;
+        .map_err(|_| "PDF path contains null bytes".to_string())?;
 
     let mut err: *mut GError = ptr::null_mut();
     let uri = unsafe { (api.g_filename_to_uri)(c_path.as_ptr(), ptr::null(), &mut err) };
     if uri.is_null() {
         return Err(format!(
-            "Impossibile convertire percorso PDF in URI: {}",
+            "Failed to convert PDF path to URI: {}",
             take_gerror(api, err)
         ));
     }
@@ -228,7 +228,7 @@ fn open_document(api: &'static PopplerApi, pdf_path: &Path) -> Result<PopplerDoc
     unsafe { (api.g_free)(uri as *mut c_void) };
     if doc.is_null() {
         return Err(format!(
-            "Impossibile aprire PDF con Poppler: {}",
+            "Failed to open PDF with Poppler: {}",
             take_gerror(api, err)
         ));
     }
@@ -285,19 +285,19 @@ pub fn render_pages_sync(
     let surf_ptr =
         unsafe { (api.cairo_image_surface_create)(CAIRO_FORMAT_ARGB32, w as c_int, h as c_int) };
     if surf_ptr.is_null() {
-        return Err("Impossibile allocare superficie Cairo".to_string());
+        return Err("Failed to allocate Cairo surface".to_string());
     }
     let surface = CairoSurfaceGuard(api, surf_ptr);
 
     let cr_ptr = unsafe { (api.cairo_create)(surface.1) };
     if cr_ptr.is_null() {
-        return Err("Impossibile creare contesto Cairo".to_string());
+        return Err("Failed to create Cairo context".to_string());
     }
     let cr = CairoCtxGuard(api, cr_ptr);
 
     let stride = unsafe { (api.cairo_image_surface_get_stride)(surface.1) };
     if stride < (w as c_int) * 4 {
-        return Err("Stride superficie Cairo non valido".to_string());
+        return Err("Invalid Cairo surface stride".to_string());
     }
     let stride_usize = stride as usize;
     let w_usize = w as usize;
@@ -311,7 +311,7 @@ pub fn render_pages_sync(
         }
         let page_ptr = unsafe { (api.poppler_document_get_page)(doc.1, (page_num - 1) as c_int) };
         if page_ptr.is_null() {
-            return Err(format!("Impossibile caricare pagina PDF {page_num}"));
+            return Err(format!("Failed to load PDF page {page_num}"));
         }
         let page = PopplerPageGuard(api, page_ptr);
 
@@ -319,7 +319,7 @@ pub fn render_pages_sync(
         let mut ph: c_double = 0.0;
         unsafe { (api.poppler_page_get_size)(page.1, &mut pw, &mut ph) };
         if pw <= 0.0 || ph <= 0.0 {
-            return Err(format!("Dimensioni pagina PDF {page_num} non valide"));
+            return Err(format!("Invalid dimensions for PDF page {page_num}"));
         }
 
         unsafe {
@@ -334,7 +334,7 @@ pub fn render_pages_sync(
 
         let data_ptr = unsafe { (api.cairo_image_surface_get_data)(surface.1) };
         if data_ptr.is_null() {
-            return Err("Buffer superficie Cairo non leggibile".to_string());
+            return Err("Unreadable Cairo surface buffer".to_string());
         }
 
         let src_buf = unsafe { std::slice::from_raw_parts(data_ptr, stride_usize * h_usize) };

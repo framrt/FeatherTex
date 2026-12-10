@@ -135,6 +135,11 @@ fn spawn_listener_thread(tx: iced::futures::channel::mpsc::UnboundedSender<Vec<P
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(&coord, format!("{} {token}\n", addr.port()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&coord, std::fs::Permissions::from_mode(0o600));
+    }
 
     for stream in listener.incoming().flatten() {
         if let Some(paths) = handle_incoming_connection(stream, &token) {

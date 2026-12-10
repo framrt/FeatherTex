@@ -165,7 +165,7 @@ pub struct TabState {
 
 impl TabState {
     fn new(id: u64) -> Self {
-        let initial_log = "Premi Compila (o Ctrl+B) per eseguire pdflatex.".to_string();
+        let initial_log = "Press Compile (or Ctrl+B) to run LaTeX.".to_string();
         let compile_log_content = text_editor::Content::with_text(&initial_log);
         Self {
             id,
@@ -328,7 +328,7 @@ impl Default for App {
             show_new_recipe_builder: false,
             new_recipe_name: String::new(),
             new_recipe_steps: Vec::new(),
-            status: "Pronto".to_string(),
+            status: "Ready".to_string(),
             is_compiling: false,
             live_compile: true,
             is_live_compiling: false,
@@ -343,7 +343,7 @@ impl Default for App {
             log_tab: LogTab::Compilation,
             is_linting: false,
             is_spellchecking: false,
-            spell_lang: "it_IT".to_string(),
+            spell_lang: "en_US".to_string(),
             show_pdf: false,
             show_symbols: false,
             show_match: false,
@@ -568,10 +568,13 @@ pub enum Message {
     New,
     Open,
     OpenRecent(PathBuf),
+    RemoveRecent(PathBuf),
+    ClearRecent,
     ExternalFilesOpened(Vec<PathBuf>),
     ProjectMasterAutoOpened(Result<(PathBuf, String), String>),
     FileOpened(Result<(PathBuf, String), String>),
     Save,
+    SaveAs,
     FileSaved(u64, Result<PathBuf, String>),
     Compile,
     CompileIsolated,
@@ -799,11 +802,11 @@ impl App {
                 let img_name = img_path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("immagine");
+                    .unwrap_or("image");
                 self.status = if added_pkg {
-                    format!("Figura '{img_name}' inserita (+ \\usepackage{{{pkg}}})")
+                    format!("Inserted figure '{img_name}' (+ \\usepackage{{{pkg}}})")
                 } else {
-                    format!("Figura '{img_name}' inserita")
+                    format!("Inserted figure '{img_name}'")
                 };
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
@@ -1226,10 +1229,10 @@ impl App {
                     self.tab_mut().pdf_scroll_offset.y = target_y;
                     self.insert_rendered_pages(result.initial_pages, target_w);
                     self.status = if instant_swap {
-                        format!("Compilato istantaneamente · pag. {}", target.page)
+                        format!("Compiled instantly · p. {}", target.page)
                     } else {
                         format!(
-                            "Compilazione riuscita ({:.1}s) · pag. {}",
+                            "Compiled ({:.1}s) · p. {}",
                             result.elapsed_secs, target.page
                         )
                     };
@@ -1241,15 +1244,15 @@ impl App {
                 } else {
                     self.insert_rendered_pages(result.initial_pages, target_w);
                     self.status = if instant_swap {
-                        "Compilato istantaneamente".to_string()
+                        "Compiled instantly".to_string()
                     } else {
-                        format!("Compilazione riuscita ({:.1}s)", result.elapsed_secs)
+                        format!("Compiled ({:.1}s)", result.elapsed_secs)
                     };
                     return self.request_visible_pdf_pages();
                 }
             } else {
                 self.status = format!(
-                    "Compilazione di {} riuscita ({:.1}s)",
+                    "Compiled {} ({:.1}s)",
                     self.tabs[idx].doc.file_name(),
                     result.elapsed_secs
                 );
@@ -1269,11 +1272,11 @@ impl App {
                 self.show_pdf = false;
                 self.show_log = true;
                 self.status = if err_count == 1 {
-                    "1 errore di compilazione".to_string()
+                    "1 compilation error".to_string()
                 } else if err_count > 1 {
-                    format!("{err_count} errori di compilazione")
+                    format!("{err_count} compilation errors")
                 } else {
-                    "Errori di compilazione".to_string()
+                    "Compilation failed".to_string()
                 };
 
                 if let Some(line) = first_line {
@@ -1281,7 +1284,7 @@ impl App {
                 }
             } else {
                 self.status = format!(
-                    "Errori di compilazione in {}",
+                    "Compilation errors in {}",
                     self.tabs[idx].doc.file_name()
                 );
             }
@@ -1345,7 +1348,7 @@ impl App {
                 }
             } else if let Some(dir) = recent::autosave_dir() {
                 if std::fs::create_dir_all(&dir).is_ok() {
-                    let autosave_path = dir.join(format!("senza_titolo_{}.tex", tab.id));
+                    let autosave_path = dir.join(format!("untitled_{}.tex", tab.id));
                     if document::write_file_atomic_sync(&autosave_path, tab.doc.text().as_bytes())
                         .is_ok()
                     {
@@ -1417,7 +1420,7 @@ impl App {
         };
         let x_pts = x_ratio.clamp(0.0, 1.0) * tab.pdf_page_width_pts;
         let y_pts = y_ratio.clamp(0.0, 1.0) * tab.pdf_page_height_pts;
-        self.status = format!("Salto al codice sorgente (pag. {page})...");
+        self.status = format!("Jumping to source (p. {page})...");
         Task::perform(
             async move { compiler::synctex_reverse_search(&pdf_path, page, x_pts, y_pts).await },
             Message::ReverseSyncResolved,
@@ -1789,9 +1792,6 @@ impl App {
             if let Event::Window(window::Event::FileDropped(path)) = ev {
                 return Some(Message::FileDropped(path));
             }
-            if status != event::Status::Ignored {
-                return None;
-            }
             let Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
                 modified_key,
@@ -1804,6 +1804,27 @@ impl App {
             };
 
             if modifiers.is_empty()
+                && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::F5))
+            {
+                return Some(Message::Compile);
+            }
+            if modifiers.is_empty()
+                && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::F6))
+            {
+                return Some(Message::CompileIsolated);
+            }
+            if !modifiers.command()
+                && !modifiers.alt()
+                && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::F3))
+            {
+                return Some(if modifiers.shift() {
+                    Message::FindPrev
+                } else {
+                    Message::FindNext
+                });
+            }
+            if status == event::Status::Ignored
+                && modifiers.is_empty()
                 && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Escape))
             {
                 return Some(Message::DismissOverlays);
@@ -1845,9 +1866,21 @@ impl App {
             match key.as_ref() {
                 keyboard::Key::Character("n" | "N") => Some(Message::New),
                 keyboard::Key::Character("o" | "O") => Some(Message::Open),
-                keyboard::Key::Character("s" | "S") => Some(Message::Save),
+                keyboard::Key::Character("s" | "S") => {
+                    if modifiers.shift() {
+                        Some(Message::SaveAs)
+                    } else {
+                        Some(Message::Save)
+                    }
+                }
                 keyboard::Key::Character("w" | "W") => Some(Message::CloseActiveTab),
-                keyboard::Key::Character("b" | "B") => Some(Message::Compile),
+                keyboard::Key::Character("b" | "B") => {
+                    if modifiers.shift() {
+                        Some(Message::CompileIsolated)
+                    } else {
+                        Some(Message::Compile)
+                    }
+                }
                 keyboard::Key::Character("f" | "F") => Some(Message::OpenFindBar { replace: false }),
                 keyboard::Key::Character("h" | "H") => Some(Message::OpenFindBar { replace: true }),
                 keyboard::Key::Character("g" | "G") => Some(Message::OpenGotoLine),
@@ -1893,12 +1926,12 @@ impl App {
                 self.pdf_context_menu = None;
                 self.editor_dragging = false;
                 self.editor_drag_local = None;
-                self.status = "Pronto".to_string();
+                self.status = "Ready".to_string();
                 Task::none()
             }
             Message::SelectTab(index) => {
                 if index < self.tabs.len() && index != self.active_tab {
-                    self.status = format!("Passato a {}", self.tabs[index].doc.file_name());
+                    self.status = format!("Switched to {}", self.tabs[index].doc.file_name());
                     return self.switch_to_tab(index);
                 }
                 self.show_folder_menu = false;
@@ -1959,14 +1992,14 @@ impl App {
                     self.selected_suggestion = 0;
                     self.active_prefix = None;
                     self.screen = Screen::Welcome;
-                    self.status = format!("Chiuso {closed_name}");
+                    self.status = format!("Closed {closed_name}");
                     return Task::none();
                 } else if self.active_tab >= self.tabs.len() {
                     self.active_tab = self.tabs.len() - 1;
                 } else if index < self.active_tab {
                     self.active_tab -= 1;
                 }
-                self.status = format!("Chiuso {closed_name}");
+                self.status = format!("Closed {closed_name}");
                 let target = self.active_tab;
                 self.switch_to_tab(target)
             }
@@ -1990,7 +2023,7 @@ impl App {
                 recipes::save_recipe_config(&self.recipe_config);
                 let name = self.recipe_config.active_recipe().name;
                 self.show_recipe_menu = false;
-                self.status = format!("Ricetta attiva: {name}");
+                self.status = format!("Active recipe: {name}");
                 if self.can_use_fast_live_pdflatex() {
                     return self.schedule_live_compile(150, false);
                 } else {
@@ -2003,9 +2036,9 @@ impl App {
                 self.recipe_config.shell_escape = !self.recipe_config.shell_escape;
                 recipes::save_recipe_config(&self.recipe_config);
                 self.status = if self.recipe_config.shell_escape {
-                    "--shell-escape attivato per la compilazione".to_string()
+                    "--shell-escape enabled for compilation".to_string()
                 } else {
-                    "--shell-escape disattivato".to_string()
+                    "--shell-escape disabled".to_string()
                 };
                 if !self.can_use_fast_live_pdflatex() {
                     self.cancel_live_compile();
@@ -2042,20 +2075,20 @@ impl App {
                     recipes::save_recipe_config(&self.recipe_config);
                     let saved_name = self.recipe_config.active_recipe().name;
                     self.show_new_recipe_builder = false;
-                    self.status = format!("Ricetta personalizzata '{saved_name}' salvata");
+                    self.status = format!("Custom recipe '{saved_name}' saved");
                     if !self.can_use_fast_live_pdflatex() {
                         self.cancel_live_compile();
                         self.tab_mut().staged_build = None;
                     }
                 } else {
-                    self.status = "Inserisci un nome e almeno un passo".to_string();
+                    self.status = "Enter a recipe name and at least one step".to_string();
                 }
                 Task::none()
             }
             Message::DeleteCustomRecipe(id) => {
                 if self.recipe_config.remove_custom_recipe(&id) {
                     recipes::save_recipe_config(&self.recipe_config);
-                    self.status = "Ricetta personalizzata rimossa".to_string();
+                    self.status = "Custom recipe removed".to_string();
                 }
                 Task::none()
             }
@@ -2193,7 +2226,7 @@ impl App {
                 if is_tex_like {
                     return self.update(Message::OpenRecent(path));
                 }
-                self.status = "Formato file trascinato non supportato".to_string();
+                self.status = "Unsupported dropped file format".to_string();
                 Task::none()
             }
             Message::SetTableRows(r) => {
@@ -2243,11 +2276,11 @@ impl App {
                 self.refresh_suggestions();
                 self.status = if added_booktabs {
                     format!(
-                        "Tabella {}×{} inserita (+ \\usepackage{{booktabs}})",
+                        "Inserted {}×{} table (+ \\usepackage{{booktabs}})",
                         self.table_rows, self.table_cols
                     )
                 } else {
-                    format!("Tabella {}×{} inserita", self.table_rows, self.table_cols)
+                    format!("Inserted {}×{} table", self.table_rows, self.table_cols)
                 };
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
@@ -2263,11 +2296,11 @@ impl App {
                 }
                 let raw = self.bib_import_input.trim().to_string();
                 if raw.is_empty() {
-                    self.status = "Inserisci un DOI o un arXiv ID".to_string();
+                    self.status = "Enter a DOI or arXiv ID".to_string();
                     return Task::none();
                 }
                 self.is_fetching_bib = true;
-                self.status = format!("Ricerca voce BibTeX per '{raw}'...");
+                self.status = format!("Fetching BibTeX entry for '{raw}'...");
                 Task::perform(project::fetch_bibtex_entry(raw), Message::BibEntryFetched)
             }
             Message::BibEntryFetched(Ok((bib_raw, entry))) => {
@@ -2278,7 +2311,7 @@ impl App {
                     write_wl_clipboard_bg(bib_raw.clone());
                     self.last_imported_bib = Some(entry.clone());
                     self.status = format!(
-                        "Voce '{}' scaricata e copiata negli appunti (salva prima il .tex per creare references.bib)",
+                        "Fetched '{}' and copied to clipboard (save the .tex file first to create references.bib)",
                         entry.key
                     );
                     return clipboard::write(bib_raw);
@@ -2302,9 +2335,9 @@ impl App {
                             .and_then(|n| n.to_str())
                             .unwrap_or("references.bib");
                         self.status = if was_added {
-                            format!("Aggiunta '{}' in {bib_name}", entry.key)
+                            format!("Added '{}' to {bib_name}", entry.key)
                         } else {
-                            format!("La chiave '{}' era già presente in {bib_name}", entry.key)
+                            format!("Key '{}' already exists in {bib_name}", entry.key)
                         };
                     }
                     Err(err) => {
@@ -2324,7 +2357,7 @@ impl App {
                 let cur_l = self.tab().doc.content.cursor_position().0 + 1;
                 self.tab_mut().last_edited_line = Some(cur_l);
                 self.refresh_suggestions();
-                self.status = format!("Inserito {cite_str}");
+                self.status = format!("Inserted {cite_str}");
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
                 Task::batch([scroll_task, live_task])
@@ -2332,7 +2365,7 @@ impl App {
             Message::RefreshWordCount => {
                 if let Some(wc) = self.tab().word_count {
                     self.status = format!(
-                        "Conteggio texcount: {} parole ({} testo + {} titoli + {} didascalie · {} math inline, {} display)",
+                        "Word count (texcount): {} words ({} body + {} headers + {} captions · {} inline math, {} display)",
                         wc.total_words(),
                         wc.body_words,
                         wc.header_words,
@@ -2341,7 +2374,7 @@ impl App {
                         wc.display_math
                     );
                 } else {
-                    self.status = "Calcolo conteggio parole (texcount)...".to_string();
+                    self.status = "Counting words (texcount)...".to_string();
                 }
                 self.spawn_word_count_task()
             }
@@ -2361,9 +2394,9 @@ impl App {
                             self.tabs[idx].lint_warnings = warnings;
                             if self.show_log && self.log_tab == LogTab::Linter {
                                 self.status = if n == 0 {
-                                    "Linter chktex: nessun avviso tipografico".to_string()
+                                    "chktex linter: no typographic warnings".to_string()
                                 } else {
-                                    format!("Linter chktex: {n} suggerimenti tipografici")
+                                    format!("chktex linter: {n} typographic suggestions")
                                 };
                             }
                         }
@@ -2395,7 +2428,7 @@ impl App {
                 let tab_id = self.tab().id;
                 let source = self.tab().doc.text();
                 let lang = self.spell_lang.clone();
-                self.status = format!("Controllo ortografico ({lang})...");
+                self.status = format!("Checking spelling ({lang})...");
                 Task::perform(quality::run_hunspell(source, lang), move |out| {
                     Message::SpellcheckFinished(tab_id, out)
                 })
@@ -2411,16 +2444,16 @@ impl App {
                             self.tabs[idx].doc.highlight_revision =
                                 self.tabs[idx].doc.highlight_revision.wrapping_add(1);
                             self.status = if list.is_empty() {
-                                "Controllo ortografico: nessun errore rilevato".to_string()
+                                "Spellcheck: no issues found".to_string()
                             } else {
-                                format!("Controllo ortografico: {} parole segnalate", list.len())
+                                format!("Spellcheck: {} flagged words", list.len())
                             };
                         }
                         SpellCheckOutcome::MissingDictionary { lang, .. } => {
                             self.tabs[idx].misspelled_words = Arc::new(HashSet::new());
                             self.tabs[idx].doc.highlight_revision =
                                 self.tabs[idx].doc.highlight_revision.wrapping_add(1);
-                            self.status = format!("Dizionario hunspell '{lang}' mancante");
+                            self.status = format!("Missing hunspell dictionary '{lang}'");
                         }
                         SpellCheckOutcome::Error(err) => {
                             self.tabs[idx].misspelled_words = Arc::new(HashSet::new());
@@ -2441,7 +2474,7 @@ impl App {
                     .effective_master_path()
                     .or_else(|| self.tab().doc.path.clone())
                 else {
-                    self.status = "Salva prima il documento .tex per usare latexdiff".to_string();
+                    self.status = "Save the .tex document first to run latexdiff".to_string();
                     return Task::none();
                 };
                 if self.tab().doc.is_dirty {
@@ -2453,7 +2486,7 @@ impl App {
                 }
                 let tab_id = self.tab().id;
                 self.is_compiling = true;
-                self.status = "Generazione differenze rispetto a Git HEAD (latexdiff)...".to_string();
+                self.status = "Generating diff against Git HEAD (latexdiff)...".to_string();
                 Task::perform(
                     quality::generate_latexdiff_against_git_head(cur_path),
                     move |res| Message::LatexdiffTexReady(tab_id, res),
@@ -2467,7 +2500,7 @@ impl App {
                     .effective_master_path()
                     .or_else(|| self.tab().doc.path.clone())
                 else {
-                    self.status = "Salva prima il documento .tex per usare latexdiff".to_string();
+                    self.status = "Save the .tex document first to run latexdiff".to_string();
                     return Task::none();
                 };
                 if self.tab().doc.is_dirty {
@@ -2478,14 +2511,14 @@ impl App {
                     }
                 }
                 let tab_id = self.tab().id;
-                self.status = "Seleziona la versione precedente .tex...".to_string();
+                self.status = "Select the older .tex file...".to_string();
                 Task::perform(quality::pick_old_tex_and_latexdiff(cur_path), move |res| {
                     Message::LatexdiffTexReady(tab_id, res)
                 })
             }
             Message::LatexdiffTexReady(tab_id, Ok(diff_tex_path)) => {
                 self.is_compiling = true;
-                self.status = "Compilazione PDF delle modifiche (latexdiff)...".to_string();
+                self.status = "Compiling diff PDF (latexdiff)...".to_string();
                 let target_w = self.target_pdf_render_width();
                 let active_recipe = self.recipe_config.active_recipe();
                 let shell_escape = self.recipe_config.shell_escape;
@@ -2514,13 +2547,13 @@ impl App {
             Message::TogglePinMaster => {
                 if self.is_active_tab_pinned_master() {
                     self.master_tex_path = None;
-                    self.status = "File Master rimosso".to_string();
+                    self.status = "Master file unpinned".to_string();
                 } else if let Some(path) = self.tab().doc.path.clone() {
                     let name = self.tab().doc.file_name();
                     self.master_tex_path = Some(path);
-                    self.status = format!("File Master impostato: {name}");
+                    self.status = format!("Master file pinned: {name}");
                 } else {
-                    self.status = "Salva prima il file per impostarlo come Master".to_string();
+                    self.status = "Save the file first to pin it as Master".to_string();
                     return Task::none();
                 }
                 self.refresh_outline();
@@ -2533,7 +2566,7 @@ impl App {
             Message::ClearMaster => {
                 self.master_tex_path = None;
                 self.refresh_outline();
-                self.status = "File Master rimosso".to_string();
+                self.status = "Master file unpinned".to_string();
                 Task::none()
             }
             Message::OutlineJump {
@@ -2564,7 +2597,7 @@ impl App {
                 self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
                 self.refresh_suggestions();
-                self.status = format!("{file_name} · riga {target_line}");
+                self.status = format!("{file_name} · line {target_line}");
                 let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
                 Task::batch([switch_task, scroll_task])
             }
@@ -2634,7 +2667,7 @@ impl App {
                     let _ = self.refresh_find_state(false);
                 }
                 let Some(idx) = self.find_active_idx.filter(|&i| i < self.find_matches.len()) else {
-                    self.status = "Nessuna corrispondenza da sostituire".to_string();
+                    self.status = "No match to replace".to_string();
                     return Task::none();
                 };
                 let m = self.find_matches[idx].clone();
@@ -2655,7 +2688,7 @@ impl App {
                 let find_task = self.refresh_find_state(true);
                 let scroll_task = self.ensure_line_visible(line_0);
                 let live_task = self.schedule_live_compile(650, false);
-                self.status = "Sostituita 1 occorrenza".to_string();
+                self.status = "Replaced 1 occurrence".to_string();
                 Task::batch([find_task, scroll_task, live_task])
             }
             Message::ReplaceAll => {
@@ -2676,11 +2709,11 @@ impl App {
                         self.tab_mut().sync_highlight_line = None;
                         self.refresh_outline();
                         let _ = self.refresh_find_state(false);
-                        self.status = format!("Sostituite {count} occorrenze");
+                        self.status = format!("Replaced {count} occurrences");
                         self.schedule_live_compile(650, false)
                     }
                     Ok(_) => {
-                        self.status = "Nessuna corrispondenza trovata".to_string();
+                        self.status = "No matches found".to_string();
                         Task::none()
                     }
                     Err(err) => {
@@ -2712,7 +2745,7 @@ impl App {
             }
             Message::GotoLineSubmit => {
                 let Ok(line) = self.goto_line_input.trim().parse::<usize>() else {
-                    self.status = "Inserisci un numero di riga valido".to_string();
+                    self.status = "Enter a valid line number".to_string();
                     return Task::none();
                 };
                 let clamped = line.clamp(1, self.tab().doc.line_count());
@@ -2720,7 +2753,7 @@ impl App {
                 self.tab_mut().doc.jump_to_line(clamped);
                 self.tab_mut().sync_highlight_line = Some(clamped.saturating_sub(1));
                 self.refresh_suggestions();
-                self.status = format!("Riga {clamped}");
+                self.status = format!("Line {clamped}");
                 self.ensure_line_visible(clamped.saturating_sub(1))
             }
             Message::ToggleComment => {
@@ -2734,9 +2767,9 @@ impl App {
                 self.refresh_suggestions();
                 self.refresh_outline();
                 self.status = if count == 1 {
-                    "Riga commentata/decommentata".to_string()
+                    "Toggled comment on 1 line".to_string()
                 } else {
-                    format!("{count} righe commentate/decommentate")
+                    format!("Toggled comment on {count} lines")
                 };
                 self.schedule_live_compile(650, false)
             }
@@ -2781,9 +2814,9 @@ impl App {
                 self.auto_close = !self.auto_close;
                 self.persist_user_settings();
                 self.status = if self.auto_close {
-                    "Auto-chiusura parentesi e ambienti attivata".to_string()
+                    "Auto-close brackets and environments enabled".to_string()
                 } else {
-                    "Auto-chiusura disattivata".to_string()
+                    "Auto-close disabled".to_string()
                 };
                 Task::none()
             }
@@ -2792,16 +2825,16 @@ impl App {
                 self.persist_user_settings();
                 if self.live_compile {
                     if self.tab().doc.path.is_some() {
-                        self.status = "Pre-compilazione in background attivata".to_string();
+                        self.status = "Background live compilation enabled".to_string();
                         return self.schedule_live_compile(0, true);
                     } else {
                         self.status =
-                            "Background attivo (salva il file per pre-compilare)".to_string();
+                            "Live compile armed (save file to start pre-building)".to_string();
                     }
                 } else {
                     self.cancel_live_compile();
                     self.tab_mut().staged_build = None;
-                    self.status = "Pre-compilazione in background disattivata".to_string();
+                    self.status = "Background live compilation disabled".to_string();
                 }
                 Task::none()
             }
@@ -2920,11 +2953,11 @@ impl App {
                 )
             }
             Message::PdfSynced(Some(target)) => {
-                self.status = format!("PDF sincronizzato alla pag. {}", target.page);
+                self.status = format!("PDF synced to page {}", target.page);
                 self.scroll_pdf_to_target(target)
             }
             Message::PdfSynced(None) => {
-                self.status = "Sincronizzazione PDF non disponibile per questa riga".to_string();
+                self.status = "PDF sync unavailable for this line".to_string();
                 Task::none()
             }
             Message::PdfLeftClicked {
@@ -2981,13 +3014,13 @@ impl App {
                 self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
                 self.refresh_suggestions();
-                self.status = format!("Codice sorgente · {file_name}, riga {target_line}");
+                self.status = format!("Source · {file_name}, line {target_line}");
                 let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
                 Task::batch([switch_task, scroll_task])
             }
             Message::ReverseSyncResolved(None) => {
                 self.status =
-                    "Posizione sorgente non trovata (ricompila il PDF per aggiornare SyncTeX)"
+                    "Source location not found (recompile PDF to refresh SyncTeX)"
                         .to_string();
                 Task::none()
             }
@@ -2995,7 +3028,7 @@ impl App {
                 self.tab_mut().doc.jump_to_line(line_1based);
                 self.tab_mut().sync_highlight_line = None;
                 self.refresh_suggestions();
-                self.status = format!("Riga {line_1based}");
+                self.status = format!("Line {line_1based}");
                 self.ensure_line_visible(line_1based.saturating_sub(1))
             }
             Message::MatchStrokeCompleted(stroke) => {
@@ -3029,10 +3062,10 @@ impl App {
                 self.refresh_suggestions();
                 self.status = match cand.package {
                     Some(pkg) if !has_pkg => format!(
-                        "Inserito {} (richiede \\usepackage{{{pkg}}})",
+                        "Inserted {} (requires \\usepackage{{{pkg}}})",
                         cand.display_cmd
                     ),
-                    _ => format!("Inserito {}", cand.display_cmd),
+                    _ => format!("Inserted {}", cand.display_cmd),
                 };
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
@@ -3109,11 +3142,11 @@ impl App {
                         });
                     if let Some(group) = missing_group {
                         self.status = format!(
-                            "Formula inserita + \\usepackage{{{pkg}}} (installa {group} su TeX Live)"
+                            "Formula inserted + \\usepackage{{{pkg}}} (install {group} in TeX Live)"
                         );
                     } else {
                         self.status =
-                            format!("Formula inserita (+ \\usepackage{{{pkg}}} nel preambolo)");
+                            format!("Formula inserted (+ \\usepackage{{{pkg}}} in preamble)");
                     }
                 }
                 self.refresh_suggestions();
@@ -3136,27 +3169,27 @@ impl App {
                 if self.tab_mut().doc.add_package(pkg) {
                     if let Some(group) = missing_group {
                         self.status = format!(
-                            "Aggiunta \\usepackage{{{pkg}}} (installa {group} su TeX Live)"
+                            "Added \\usepackage{{{pkg}}} (install {group} in TeX Live)"
                         );
                     } else {
-                        self.status = format!("Aggiunta libreria \\usepackage{{{pkg}}}");
+                        self.status = format!("Added package \\usepackage{{{pkg}}}");
                     }
                     return self.schedule_live_compile(650, false);
                 } else if let Some(group) = missing_group {
                     self.status =
-                        format!("{pkg} è nel preambolo ma manca in TeX Live (installa {group})");
+                        format!("{pkg} is in preamble but missing from TeX Live (install {group})");
                 } else {
-                    self.status = format!("La libreria {pkg} è già presente nel preambolo");
+                    self.status = format!("Package {pkg} is already in the preamble");
                 }
                 Task::none()
             }
             Message::AddLibraryPreset(name, pkgs) => {
                 let added = self.tab_mut().doc.add_packages(pkgs);
                 if added > 0 {
-                    self.status = format!("Pack '{name}': aggiunte {added} librerie");
+                    self.status = format!("Bundle '{name}': added {added} packages");
                     return self.schedule_live_compile(650, false);
                 } else {
-                    self.status = format!("Tutte le librerie del pack '{name}' sono già incluse");
+                    self.status = format!("All packages from '{name}' are already included");
                 }
                 Task::none()
             }
@@ -3333,7 +3366,7 @@ impl App {
                     if !sel.is_empty() {
                         self.internal_clipboard = Some(sel.clone());
                         write_wl_clipboard_bg(sel.clone());
-                        self.status = "Copiato".to_string();
+                        self.status = "Copied".to_string();
                         return clipboard::write(sel);
                     }
                 }
@@ -3347,7 +3380,7 @@ impl App {
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
                     self.refresh_suggestions();
-                    self.status = "Tagliato".to_string();
+                    self.status = "Cut".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     return Task::batch([clipboard::write(sel), scroll_task, live_task]);
@@ -3381,7 +3414,7 @@ impl App {
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
                     self.refresh_suggestions();
-                    self.status = "Annullato".to_string();
+                    self.status = "Undone".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3395,7 +3428,7 @@ impl App {
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
                     self.refresh_suggestions();
-                    self.status = "Ripristinato".to_string();
+                    self.status = "Redone".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3495,7 +3528,7 @@ impl App {
                     && self.tabs[0].is_untouched_placeholder()
                 {
                     self.screen = Screen::Editor;
-                    self.status = "Nuovo documento".to_string();
+                    self.status = "New document".to_string();
                     return scrollable::scroll_to(
                         self.editor_scroll_id.clone(),
                         scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
@@ -3506,7 +3539,7 @@ impl App {
                 self.tabs.push(TabState::new(id));
                 let new_idx = self.tabs.len() - 1;
                 self.screen = Screen::Editor;
-                self.status = "Nuovo documento".to_string();
+                self.status = "New document".to_string();
                 self.switch_to_tab(new_idx)
             }
             Message::Open => {
@@ -3517,10 +3550,23 @@ impl App {
                 self.show_folder_menu = false;
                 if let Some(existing_idx) = self.find_tab_by_path(&path) {
                     self.screen = Screen::Editor;
-                    self.status = format!("Passato a {}", self.tabs[existing_idx].doc.file_name());
+                    self.status = format!("Switched to {}", self.tabs[existing_idx].doc.file_name());
                     return self.switch_to_tab(existing_idx);
                 }
+                if !path.exists() {
+                    recent::remove_recent(&mut self.recent_files, &path);
+                    self.status = "File not found (removed from recent files)".to_string();
+                    return Task::none();
+                }
                 Task::perform(document::read_file(path), Message::FileOpened)
+            }
+            Message::RemoveRecent(path) => {
+                recent::remove_recent(&mut self.recent_files, &path);
+                Task::none()
+            }
+            Message::ClearRecent => {
+                recent::clear_recent(&mut self.recent_files);
+                Task::none()
             }
             Message::FileOpened(Ok((path, content))) => {
                 recent::record_recent(&mut self.recent_files, path.clone());
@@ -3532,7 +3578,7 @@ impl App {
                     .is_some_and(|e| e.eq_ignore_ascii_case("bib"));
 
                 if let Some(existing_idx) = self.find_tab_by_path(&path) {
-                    self.status = format!("Passato a {}", self.tabs[existing_idx].doc.file_name());
+                    self.status = format!("Switched to {}", self.tabs[existing_idx].doc.file_name());
                     return self.switch_to_tab(existing_idx);
                 }
 
@@ -3590,7 +3636,7 @@ impl App {
                     self.tabs.len() - 1
                 };
 
-                self.status = format!("Aperto {}", self.tabs[target_idx].doc.file_name());
+                self.status = format!("Opened {}", self.tabs[target_idx].doc.file_name());
                 Task::batch([self.switch_to_tab(target_idx), preload_task, auto_master_task])
             }
             Message::ExternalFilesOpened(paths) => {
@@ -3603,7 +3649,7 @@ impl App {
                     if let Some(existing_idx) = self.find_tab_by_path(&p) {
                         self.screen = Screen::Editor;
                         self.status =
-                            format!("Passato a {}", self.tabs[existing_idx].doc.file_name());
+                            format!("Switched to {}", self.tabs[existing_idx].doc.file_name());
                         tasks.push(self.switch_to_tab(existing_idx));
                     } else {
                         tasks.push(Task::perform(document::read_file(p), Message::FileOpened));
@@ -3634,7 +3680,7 @@ impl App {
                     .unwrap_or("main.tex")
                     .to_string();
                 self.status = format!(
-                    "Aperto {} · progetto {master_name}",
+                    "Opened {} · project {master_name}",
                     self.tab().doc.file_name()
                 );
                 Task::perform(
@@ -3659,6 +3705,18 @@ impl App {
                     Message::FileSaved(tab_id, res)
                 })
             }
+            Message::SaveAs => {
+                if self.screen != Screen::Editor {
+                    return Task::none();
+                }
+                self.show_folder_menu = false;
+                let tab = self.tab();
+                let tab_id = tab.id;
+                let contents = tab.doc.text();
+                Task::perform(document::save_file(None, contents), move |res| {
+                    Message::FileSaved(tab_id, res)
+                })
+            }
             Message::FileSaved(tab_id, Ok(path)) => {
                 recent::record_recent(&mut self.recent_files, path.clone());
                 if let Some(idx) = self.find_tab_by_id(tab_id) {
@@ -3669,7 +3727,7 @@ impl App {
                 self.refresh_outline();
                 self.refresh_bib_cache();
                 self.refresh_label_cache();
-                self.status = "Salvato".to_string();
+                self.status = "Saved".to_string();
                 self.spawn_word_count_task()
             }
             Message::FileSaved(_, Err(err)) => {
@@ -3704,7 +3762,7 @@ impl App {
                                 &existing_path,
                                 contents.as_bytes(),
                             ) {
-                                self.status = format!("Errore scrittura file: {e}");
+                                self.status = format!("File write error: {e}");
                                 return Task::none();
                             }
                             recent::record_recent(&mut self.recent_files, existing_path.clone());
@@ -3733,14 +3791,14 @@ impl App {
                                 &existing_path,
                                 contents.as_bytes(),
                             ) {
-                                self.status = format!("Errore scrittura file: {e}");
+                                self.status = format!("File write error: {e}");
                                 return Task::none();
                             }
                             recent::record_recent(&mut self.recent_files, existing_path.clone());
                             self.tab_mut().doc.is_dirty = false;
                             self.is_compiling = true;
                             self.promote_live_on_finish = true;
-                            self.status = "Compilazione in corso...".to_string();
+                            self.status = "Compiling...".to_string();
                             return Task::none();
                         }
                     }
@@ -3750,7 +3808,7 @@ impl App {
                 self.tab_mut().staged_build = None;
                 self.is_compiling = true;
                 let recipe_name = self.recipe_config.active_recipe().name;
-                self.status = format!("Compilazione ({recipe_name})...");
+                self.status = format!("Compiling ({recipe_name})...");
                 Task::perform(document::save_file(path, contents), move |res| {
                     Message::CompileAfterSave(tab_id, res)
                 })
@@ -3793,7 +3851,7 @@ impl App {
             }
             Message::CompileAfterSave(_, Err(err)) => {
                 self.is_compiling = false;
-                self.status = format!("Compilazione annullata: {err}");
+                self.status = format!("Compilation canceled: {err}");
                 Task::none()
             }
             Message::CompileFinished(tab_id, Ok(result)) => {
@@ -3821,14 +3879,14 @@ impl App {
                         self.show_log = true;
                     }
                 }
-                self.status = "Errore compilatore".to_string();
+                self.status = "Compiler error".to_string();
                 Task::none()
             }
             Message::CleanBuild => {
                 let tab = self.tab();
                 let tab_id = tab.id;
                 let Some(path) = tab.doc.path.clone() else {
-                    self.status = "Salva prima il file".to_string();
+                    self.status = "Save the file first".to_string();
                     return Task::none();
                 };
                 Task::perform(compiler::clean_build_dir(path), move |res| {
@@ -3863,14 +3921,14 @@ impl App {
                     return Task::none();
                 };
                 self.is_updating = true;
-                self.status = format!("Download e installazione v{}...", upd.version);
+                self.status = format!("Downloading and installing v{}...", upd.version);
                 Task::perform(quality::install_update(upd), Message::UpdateInstalled)
             }
             Message::UpdateInstalled(Ok(ver)) => {
                 self.is_updating = false;
                 self.available_update = None;
                 self.update_installed_version = Some(ver.clone());
-                self.status = format!("Aggiornamento v{ver} completato · clicca Riavvia");
+                self.status = format!("Update v{ver} installed · click Restart");
                 #[cfg(target_os = "windows")]
                 {
                     self.save_all_open_files();
@@ -3905,13 +3963,13 @@ impl App {
             }
             Message::SavePdfAs => {
                 let Some(pdf_path) = self.tab().last_pdf.clone() else {
-                    self.status = "Nessun PDF compilato da salvare".to_string();
+                    self.status = "No compiled PDF to save".to_string();
                     return Task::none();
                 };
                 let default_name = pdf_path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("documento.pdf")
+                    .unwrap_or("document.pdf")
                     .to_string();
                 let default_dir = self
                     .tab()
@@ -3930,7 +3988,7 @@ impl App {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("PDF");
-                self.status = format!("PDF salvato: {name}");
+                self.status = format!("Saved PDF: {name}");
                 Task::none()
             }
             Message::PdfExported(Err(err)) => {
@@ -3966,7 +4024,7 @@ impl App {
                 if !text.is_empty() {
                     self.internal_clipboard = Some(text.clone());
                     write_wl_clipboard_bg(text.clone());
-                    self.status = "Copiato negli appunti".to_string();
+                    self.status = "Copied to clipboard".to_string();
                     return clipboard::write(text);
                 }
                 Task::none()
@@ -3987,7 +4045,7 @@ impl App {
                 if !selected.is_empty() {
                     self.internal_clipboard = Some(selected.clone());
                     write_wl_clipboard_bg(selected.clone());
-                    self.status = "Log copiato negli appunti".to_string();
+                    self.status = "Log copied to clipboard".to_string();
                     return clipboard::write(selected);
                 }
                 Task::none()
@@ -4006,7 +4064,7 @@ impl App {
                         if let Err(e) =
                             document::write_file_atomic_sync(&real_path, contents.as_bytes())
                         {
-                            self.status = format!("Errore salvataggio: {e}");
+                            self.status = format!("Save error: {e}");
                             return Task::none();
                         }
                         self.tab_mut().doc.is_dirty = false;
@@ -4018,7 +4076,7 @@ impl App {
                     .doc
                     .path
                     .clone()
-                    .unwrap_or_else(|| std::env::temp_dir().join("documento_senza_titolo.tex"));
+                    .unwrap_or_else(|| std::env::temp_dir().join("untitled_document.tex"));
                 let master_override = self.effective_master_path();
                 let active_recipe = self.recipe_config.active_recipe();
                 let shell_escape = self.recipe_config.shell_escape;
@@ -4031,7 +4089,7 @@ impl App {
                 let target_w = self.target_pdf_render_width();
                 self.is_isolated_compiling = true;
                 self.status = format!(
-                    "Compilazione isolata ({}) di {}...",
+                    "Isolated compile ({}) of {}...",
                     active_recipe.name,
                     self.tab().doc.file_name()
                 );
@@ -4059,7 +4117,7 @@ impl App {
                 };
                 let task = self.apply_compile_result(idx, res, false);
                 if ok && idx == self.active_tab {
-                    self.status = format!("Compilazione isolata riuscita ({elapsed:.1}s)");
+                    self.status = format!("Isolated compile succeeded ({elapsed:.1}s)");
                 }
                 task
             }
@@ -4075,9 +4133,9 @@ impl App {
                 }
                 self.persist_user_settings();
                 self.status = if self.pdf_magnifier_enabled {
-                    "Lente di ingrandimento PDF attivata".to_string()
+                    "PDF magnifier loupe enabled".to_string()
                 } else {
-                    "Lente di ingrandimento disattivata".to_string()
+                    "PDF magnifier loupe disabled".to_string()
                 };
                 Task::none()
             }
@@ -4199,14 +4257,14 @@ mod tests {
             line: 2,
             col: 5,
             code: 2,
-            title: "Spazio indivisibile '~'".to_string(),
-            detail: "Usa ~ prima di \\cite".to_string(),
+            title: "Non-breaking space '~'".to_string(),
+            detail: "Use ~ before \\cite".to_string(),
         }];
         let _ = app.view();
         app.log_tab = LogTab::Spellcheck;
         app.tab_mut().spell_outcome = Some(SpellCheckOutcome::MissingDictionary {
-            lang: "it_IT".to_string(),
-            hint: "sudo pacman -S hunspell-it".to_string(),
+            lang: "en_US".to_string(),
+            hint: "sudo pacman -S hunspell-en_us".to_string(),
         });
         let _ = app.view();
         app.log_tab = LogTab::Compilation;
@@ -4231,8 +4289,8 @@ mod tests {
         app.tab_mut().last_compile_ok = Some(false);
         app.tab_mut().diagnostics = vec![CompileDiagnostic {
             line: Some(1),
-            title: "Comando sconosciuto: \\foo".to_string(),
-            explanation: "Controlla l'ortografia.".to_string(),
+            title: "Unknown command: \\foo".to_string(),
+            explanation: "Check command spelling.".to_string(),
             raw_excerpt: "l.1 \\foo".to_string(),
         }];
         app.tab_mut().error_lines.insert(0);
@@ -4376,7 +4434,7 @@ mod tests {
         app.editor_viewport_width = 380.0;
         app.editor_viewport_height = 240.0;
         let many_lines = (0..120)
-            .map(|i| format!("Riga numero {i} con testo abbastanza lungo per selezionare tutto {}", "x".repeat(90)))
+            .map(|i| format!("Line number {i} with text long enough to select everything {}", "x".repeat(90)))
             .collect::<Vec<_>>()
             .join("\n");
         app.tab_mut()

@@ -156,9 +156,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
 fn view_welcome(app: &App) -> Element<'_, Message> {
     let pal = theme::palette_for(app.dark_mode);
     let theme_label = if app.dark_mode {
-        "Tema Chiaro"
+        "Light Theme"
     } else {
-        "Tema Scuro"
+        "Dark Theme"
     };
 
     let emblem = image(app_icon_handle())
@@ -173,7 +173,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
             .size(32)
             .align_x(Alignment::Center)
             .color(pal.text_primary),
-        text("Editor LaTeX leggero, elegante e pensato per la matematica")
+        text("Lightweight, elegant LaTeX editor built for mathematics")
             .size(14)
             .align_x(Alignment::Center)
             .color(pal.text_muted),
@@ -207,11 +207,11 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
         row![
             new_icon,
             column![
-                text("Crea nuovo documento")
+                text("Create new document")
                     .font(theme::ui_font_semibold())
                     .size(15)
                     .color(pal.text_primary),
-                text("Template pronto con amsmath, amssymb, amsthm, mathtools e bm")
+                text("Ready-to-use template with amsmath, amssymb, amsthm, mathtools, and bm")
                     .size(12)
                     .color(pal.text_muted),
             ]
@@ -253,11 +253,11 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
         row![
             open_icon,
             column![
-                text("Apri file esistente")
+                text("Open existing file")
                     .font(theme::ui_font_semibold())
                     .size(15)
                     .color(pal.text_primary),
-                text("Apri un documento .tex, .bib o .sty dal tuo computer")
+                text("Open a .tex, .bib, or .sty document from your computer")
                     .size(12)
                     .color(pal.text_muted),
             ]
@@ -291,7 +291,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
             let file_name = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("documento.tex")
+                .unwrap_or("document.tex")
                 .to_string();
             let dir_str = path
                 .parent()
@@ -299,7 +299,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
                 .unwrap_or("")
                 .to_string();
 
-            let item = button(
+            let open_btn = button(
                 row![
                     text("•")
                         .shaping(Shaping::Advanced)
@@ -320,19 +320,36 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
             .style(theme::ghost_button)
             .on_press(Message::OpenRecent(path.clone()));
 
-            recent_col = recent_col.push(item);
+            let remove_btn = button(text("×").size(12).color(pal.text_faint))
+                .padding([7, 8])
+                .style(theme::ghost_button)
+                .on_press(Message::RemoveRecent(path.clone()));
+
+            recent_col = recent_col.push(
+                row![open_btn, remove_btn]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+            );
         }
 
         card_content = card_content
             .push(horizontal_rule(1).style(theme::subtle_rule))
             .push(
                 column![
-                    text("FILE RECENTI")
-                        .font(theme::ui_font_semibold())
-                        .size(11)
-                        .align_x(Alignment::Center)
-                        .width(Length::Fill)
-                        .color(pal.text_faint),
+                    row![
+                        horizontal_space(),
+                        text("RECENT FILES")
+                            .font(theme::ui_font_semibold())
+                            .size(11)
+                            .color(pal.text_faint),
+                        horizontal_space(),
+                        button(text("Clear").size(10).color(pal.text_muted))
+                            .padding([1, 6])
+                            .style(theme::ghost_button)
+                            .on_press(Message::ClearRecent),
+                    ]
+                    .width(Length::Fill)
+                    .align_y(Alignment::Center),
                     scrollable(recent_col)
                         .direction(scrollable::Direction::Vertical(thin_scrollbar()))
                         .style(theme::custom_scrollable)
@@ -345,7 +362,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
             );
     }
 
-    if !app.status.is_empty() && app.status != "Pronto" {
+    if !app.status.is_empty() && app.status != "Ready" {
         card_content = card_content.push(
             text(&app.status)
                 .size(12)
@@ -357,7 +374,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
 
     card_content = card_content.push(
         text(format!(
-            "FeatherTex v{}  ·  Ctrl+N Nuovo  ·  Ctrl+O Apri  ·  Ctrl+S Salva  ·  Ctrl+B Compila",
+            "FeatherTex v{}  ·  Ctrl+N New  ·  Ctrl+O Open  ·  Ctrl+S Save  ·  F5 / Ctrl+B Compile",
             crate::quality::APP_VERSION
         ))
         .size(11)
@@ -387,7 +404,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
     let author_footer = container(
         button(
             row![
-                text("Creato da").size(11).color(pal.text_faint),
+                text("Created by").size(11).color(pal.text_faint),
                 text("framrt")
                     .font(theme::ui_font_semibold())
                     .size(11)
@@ -422,7 +439,7 @@ fn view_update_pill(app: &App) -> Element<'_, Message> {
         container(
             row![
                 button(
-                    text(format!("v{installed_ver} installata · Riavvia"))
+                    text(format!("v{installed_ver} installed · Restart"))
                         .font(theme::ui_font_semibold())
                         .size(11)
                         .color(pal.success),
@@ -444,7 +461,7 @@ fn view_update_pill(app: &App) -> Element<'_, Message> {
     } else if let Some(upd) = &app.available_update {
         let btn = if app.is_updating {
             button(
-                text(format!("Installazione v{}...", upd.version))
+                text(format!("Installing v{}...", upd.version))
                     .font(theme::ui_font_semibold())
                     .size(11)
                     .color(pal.accent),
@@ -453,7 +470,7 @@ fn view_update_pill(app: &App) -> Element<'_, Message> {
             .style(theme::ghost_button)
         } else {
             button(
-                text(format!("Aggiornamento v{} · Scarica", upd.version))
+                text(format!("Update v{} · Download", upd.version))
                     .font(theme::ui_font_semibold())
                     .size(11)
                     .color(pal.accent),
@@ -486,9 +503,9 @@ fn view_editor(app: &App) -> Element<'_, Message> {
     let tab = app.tab();
 
     let compile_label = if app.is_compiling {
-        "Compilazione..."
+        "Compiling..."
     } else {
-        "Compila"
+        "Compile"
     };
 
     let compile_btn = if app.is_compiling {
@@ -503,15 +520,15 @@ fn view_editor(app: &App) -> Element<'_, Message> {
     };
 
     let iso_label = if app.is_isolated_compiling {
-        "Isolato..."
-    } else if app.window_size.width < 1040.0 {
-        "Isolato"
+        "Isolated..."
+    } else if app.window_size.width < 1320.0 {
+        "Isolated"
     } else {
-        "Compila isolato"
+        "Compile isolated"
     };
     let isolate_btn = if app.is_isolated_compiling {
         button(text(iso_label).size(12))
-            .padding(if app.window_size.width < 1040.0 {
+            .padding(if app.window_size.width < 1320.0 {
                 [4, 7]
             } else {
                 [5, 10]
@@ -519,7 +536,7 @@ fn view_editor(app: &App) -> Element<'_, Message> {
             .style(theme::symbol_button)
     } else {
         button(text(iso_label).size(12))
-            .padding(if app.window_size.width < 1040.0 {
+            .padding(if app.window_size.width < 1320.0 {
                 [4, 7]
             } else {
                 [5, 10]
@@ -570,7 +587,7 @@ fn view_editor(app: &App) -> Element<'_, Message> {
 
     let update_pill = view_update_pill(app);
 
-    let theme_btn_label = if app.dark_mode { "Chiaro" } else { "Scuro" };
+    let theme_btn_label = if app.dark_mode { "Light" } else { "Dark" };
 
     let log_btn_label = if tab.lint_warnings.is_empty() {
         "Log".to_string()
@@ -578,43 +595,64 @@ fn view_editor(app: &App) -> Element<'_, Message> {
         format!("Log ({})", tab.lint_warnings.len())
     };
 
-    let top_bar = container(
-        row![
-            brand_btn,
-            update_pill,
-            horizontal_space(),
-            button(text("Nuovo").size(13))
-                .padding(bar_btn_pad)
-                .style(theme::ghost_button)
-                .on_press(Message::New),
-            button(text("Apri").size(13))
-                .padding(bar_btn_pad)
-                .style(theme::ghost_button)
-                .on_press(Message::Open),
-            button(text("Salva").size(13))
-                .padding(bar_btn_pad)
-                .style(theme::ghost_button)
-                .on_press(Message::Save),
-            container(vertical_rule(1).style(theme::subtle_rule))
-                .height(Length::Fixed(18.0))
-                .padding([0, 4]),
-            button(text("Struttura").size(13))
+    let mut top_row = row![brand_btn, update_pill, horizontal_space()]
+        .spacing(bar_spacing)
+        .align_y(Alignment::Center);
+
+    if app.window_size.width >= 940.0 {
+        top_row = top_row
+            .push(
+                button(text("New").size(13))
+                    .padding(bar_btn_pad)
+                    .style(theme::ghost_button)
+                    .on_press(Message::New),
+            )
+            .push(
+                button(text("Open").size(13))
+                    .padding(bar_btn_pad)
+                    .style(theme::ghost_button)
+                    .on_press(Message::Open),
+            )
+            .push(
+                button(text("Save").size(13))
+                    .padding(bar_btn_pad)
+                    .style(theme::ghost_button)
+                    .on_press(Message::Save),
+            )
+            .push(
+                container(vertical_rule(1).style(theme::subtle_rule))
+                    .height(Length::Fixed(18.0))
+                    .padding([0, 4]),
+            );
+    }
+
+    top_row = top_row
+        .push(
+            button(text("Outline").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_outline))
                 .on_press(Message::ToggleOutline),
-            button(text("Asset").size(13))
+        )
+        .push(
+            button(text("Assets").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_assets))
                 .on_press(Message::ToggleAssets),
-            button(text("Simboli").size(13))
+        )
+        .push(
+            button(text("Symbols").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_symbols))
                 .on_press(Message::ToggleSymbols),
+        )
+        .push(
             button(text("Match").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_match))
                 .on_press(Message::ToggleMatch),
-            button(text("Cerca").size(13))
+        )
+        .push(
+            button(text("Find").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_find_bar))
                 .on_press(if app.show_find_bar {
@@ -622,18 +660,26 @@ fn view_editor(app: &App) -> Element<'_, Message> {
                 } else {
                     Message::OpenFindBar { replace: false }
                 }),
+        )
+        .push(
             button(text("PDF").size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_pdf))
                 .on_press(Message::TogglePdf),
+        )
+        .push(
             button(text(log_btn_label).size(13))
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_log))
                 .on_press(Message::ToggleLog),
+        )
+        .push(
             button(text(theme_btn_label).size(12))
                 .padding(bar_btn_pad)
                 .style(theme::ghost_button)
                 .on_press(Message::ToggleTheme),
+        )
+        .push(
             button(
                 row![
                     text("●")
@@ -649,7 +695,7 @@ fn view_editor(app: &App) -> Element<'_, Message> {
                         } else {
                             pal.text_faint
                         }),
-                    text("Pre-compila").size(12),
+                    text("Live").size(12),
                 ]
                 .spacing(5)
                 .align_y(Alignment::Center),
@@ -657,14 +703,13 @@ fn view_editor(app: &App) -> Element<'_, Message> {
             .padding(bar_btn_pad)
             .style(theme::toggle_toolbar_button(app.live_compile))
             .on_press(Message::ToggleLiveCompile),
-            Space::with_width(if compact_bar { 2 } else { 4 }),
-            recipe_btn,
-            isolate_btn,
-            compile_btn,
-        ]
-        .spacing(bar_spacing)
-        .align_y(Alignment::Center),
-    )
+        )
+        .push(Space::with_width(if compact_bar { 2 } else { 4 }))
+        .push(recipe_btn)
+        .push(isolate_btn)
+        .push(compile_btn);
+
+    let top_bar = container(top_row)
     .padding([7, bar_h_pad])
     .width(Length::Fill)
     .clip(true)
@@ -735,14 +780,14 @@ fn view_editor(app: &App) -> Element<'_, Message> {
     .style(theme::status_pill(dot_color, dot_bg));
 
     let auto_close_label = if app.auto_close {
-        "Auto-chiusura: ON"
+        "Auto-close: ON"
     } else {
-        "Auto-chiusura: OFF"
+        "Auto-close: OFF"
     };
 
     let word_count_label = match tab.word_count {
-        Some(wc) => format!("{} parole", wc.total_words()),
-        None => "Parole...".to_string(),
+        Some(wc) => format!("{} words", wc.total_words()),
+        None => "Words...".to_string(),
     };
 
     let mut status_items = row![
@@ -758,7 +803,7 @@ fn view_editor(app: &App) -> Element<'_, Message> {
         .on_press(Message::RefreshWordCount),
         button(
             text(format!(
-                "Riga {}, Col {}  ·  {} righe",
+                "Ln {}, Col {}  ·  {} lines",
                 cursor_line + 1,
                 cursor_col + 1,
                 total_lines
@@ -773,7 +818,7 @@ fn view_editor(app: &App) -> Element<'_, Message> {
         } else {
             Message::OpenGotoLine
         }),
-        button(text("% Commenta").size(11))
+        button(text("% Comment").size(11))
             .padding([2, 7])
             .style(theme::ghost_button)
             .on_press(Message::ToggleComment),
@@ -995,7 +1040,7 @@ fn view_file_tab_bar(app: &App) -> Element<'_, Message> {
         }
         r.into()
     } else if app.tab().doc.path.is_some() {
-        button(text("Fissa Master").size(11))
+        button(text("Pin Master").size(11))
             .padding([3, 8])
             .style(theme::ghost_button)
             .on_press(Message::TogglePinMaster)
@@ -1033,7 +1078,7 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
     });
 
     list = list.push(
-        text("FILE APERTI")
+        text("OPEN FILES")
             .font(theme::ui_font_semibold())
             .size(10)
             .color(pal.text_faint),
@@ -1068,7 +1113,7 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
 
         if t.doc.is_dirty {
             r = r.push(
-                text("modificato")
+                text("modified")
                     .size(10)
                     .color(pal.accent),
             );
@@ -1092,12 +1137,12 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
             .and_then(|p| p.parent())
             .and_then(|d| d.file_name())
             .and_then(|n| n.to_str())
-            .unwrap_or("Cartella");
+            .unwrap_or("Folder");
         list = list
             .push(Space::with_height(4))
             .push(horizontal_rule(1).style(theme::subtle_rule))
             .push(
-                text(format!("CARTELLA · {}", dir_name.to_uppercase()))
+                text(format!("FOLDER · {}", dir_name.to_uppercase()))
                     .font(theme::ui_font_semibold())
                     .size(10)
                     .color(pal.text_faint),
@@ -1123,7 +1168,7 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
             .align_y(Alignment::Center);
 
             if is_open {
-                r = r.push(text("aperto").size(10).color(pal.success));
+                r = r.push(text("open").size(10).color(pal.success));
             }
 
             list = list.push(
@@ -1141,17 +1186,25 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
             .push(Space::with_height(4))
             .push(horizontal_rule(1).style(theme::subtle_rule))
             .push(
-                text("FILE RECENTI")
-                    .font(theme::ui_font_semibold())
-                    .size(10)
-                    .color(pal.text_faint),
+                row![
+                    text("RECENT FILES")
+                        .font(theme::ui_font_semibold())
+                        .size(10)
+                        .color(pal.text_faint),
+                    horizontal_space(),
+                    button(text("Clear").size(10).color(pal.text_muted))
+                        .padding([1, 5])
+                        .style(theme::ghost_button)
+                        .on_press(Message::ClearRecent),
+                ]
+                .align_y(Alignment::Center),
             );
 
         for path in &app.recent_files {
             let name = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("documento.tex")
+                .unwrap_or("document.tex")
                 .to_string();
             list = list.push(
                 button(
@@ -1183,23 +1236,28 @@ fn view_folder_menu_overlay(app: &App) -> Element<'_, Message> {
                 .height(Length::Shrink),
             horizontal_rule(1).style(theme::subtle_rule),
             row![
-                button(text("+ Nuovo").size(12))
-                    .padding([5, 10])
+                button(text("+ New").size(12))
+                    .padding([5, 8])
                     .width(Length::Fill)
                     .style(theme::ghost_button)
                     .on_press(Message::New),
-                button(text("Apri dal disco...").size(12))
-                    .padding([5, 10])
+                button(text("Open...").size(12))
+                    .padding([5, 8])
                     .width(Length::Fill)
                     .style(theme::ghost_button)
                     .on_press(Message::Open),
+                button(text("Save As...").size(12))
+                    .padding([5, 8])
+                    .width(Length::Fill)
+                    .style(theme::ghost_button)
+                    .on_press(Message::SaveAs),
             ]
-            .spacing(6),
+            .spacing(4),
         ]
         .spacing(8)
         .padding(10),
     )
-    .width(Length::Fixed(310.0))
+    .width(Length::Fixed(330.0))
     .max_height(420.0)
     .style(theme::popup_box);
 
@@ -1226,7 +1284,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
     let mut content = Column::new().spacing(5);
     content = content.push(
         row![
-            text("RICETTE DI COMPILAZIONE")
+            text("BUILD RECIPES")
                 .font(theme::ui_font_semibold())
                 .size(10)
                 .color(pal.text_faint),
@@ -1252,7 +1310,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
         }
         content = content.push(
             container(
-                text(format!("Magic comments attivi: {}", parts.join(" · ")))
+                text(format!("Active magic comments: {}", parts.join(" · ")))
                     .size(11)
                     .color(pal.accent),
             )
@@ -1358,7 +1416,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
                         .font(theme::mono_font())
                         .size(12)
                         .color(pal.text_primary),
-                    text("Abilita minted, svg e externalize TikZ")
+                    text("Enables minted, svg, and TikZ externalize")
                         .size(10)
                         .color(pal.text_faint),
                 ]
@@ -1376,9 +1434,9 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
     content = content.push(horizontal_rule(1).style(theme::subtle_rule));
 
     let builder_toggle_label = if app.show_new_recipe_builder {
-        "▾ Chiudi costruttore ricetta"
+        "▾ Close recipe builder"
     } else {
-        "+ Nuova ricetta personalizzata"
+        "+ New custom recipe"
     };
     content = content.push(
         button(
@@ -1396,7 +1454,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
 
     if app.show_new_recipe_builder {
         let seq_preview = if app.new_recipe_steps.is_empty() {
-            "Seleziona i passi in sequenza qui sotto...".to_string()
+            "Select steps in sequence below...".to_string()
         } else {
             app.new_recipe_steps
                 .iter()
@@ -1416,7 +1474,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
         };
 
         let mut save_btn = button(
-            text("Salva ricetta")
+            text("Save recipe")
                 .font(theme::ui_font_semibold())
                 .size(12),
         )
@@ -1429,7 +1487,7 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
         content = content.push(
             container(
                 column![
-                    text_input("Nome ricetta (es. Tesi completa)", &app.new_recipe_name)
+                    text_input("Recipe name (e.g. Full thesis)", &app.new_recipe_name)
                         .on_input(Message::NewRecipeNameChanged)
                         .size(12)
                         .padding([6, 8]),
@@ -1460,11 +1518,11 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
                         step_btn(RecipeStep::LatexMkLua),
                         step_btn(RecipeStep::LatexMkXe),
                         horizontal_space(),
-                        button(text("Indietro").size(11))
+                        button(text("Undo").size(11))
                             .padding([4, 7])
                             .style(theme::ghost_button)
                             .on_press(Message::NewRecipePopStep),
-                        button(text("Svuota").size(11))
+                        button(text("Clear").size(11))
                             .padding([4, 7])
                             .style(theme::ghost_button)
                             .on_press(Message::NewRecipeClearSteps),
@@ -1519,7 +1577,7 @@ fn view_pdf_context_menu(app: &App, menu: PdfContextMenu) -> Element<'_, Message
     let popup = container(
         column![
             container(
-                text(format!("Pagina {} · SyncTeX", menu.page))
+                text(format!("Page {} · SyncTeX", menu.page))
                     .font(theme::ui_font_semibold())
                     .size(10)
                     .color(pal.text_faint),
@@ -1533,7 +1591,7 @@ fn view_pdf_context_menu(app: &App, menu: PdfContextMenu) -> Element<'_, Message
                         .shaping(Shaping::Advanced)
                         .size(13)
                         .color(pal.accent),
-                    text("Visualizza codice sorgente")
+                    text("Jump to source")
                         .font(theme::ui_font_semibold())
                         .size(13),
                 ]
@@ -1545,7 +1603,7 @@ fn view_pdf_context_menu(app: &App, menu: PdfContextMenu) -> Element<'_, Message
             .style(theme::context_menu_item)
             .on_press(Message::PdfViewSource),
             button(
-                text("Apri PDF esterno")
+                text("Open in external viewer")
                     .size(12)
                     .color(pal.text_muted),
             )
@@ -1938,11 +1996,11 @@ fn view_goto_bar(app: &App) -> Element<'_, Message> {
 
     let bar = container(
         row![
-            text("Vai a riga:")
+            text("Go to line:")
                 .font(theme::ui_font_semibold())
                 .size(12)
                 .color(pal.text_primary),
-            text_input("Numero riga...", &app.goto_line_input)
+            text_input("Line number...", &app.goto_line_input)
                 .id(app.goto_input_id.clone())
                 .on_input(Message::GotoLineChanged)
                 .on_submit(Message::GotoLineSubmit)
@@ -1955,7 +2013,7 @@ fn view_goto_bar(app: &App) -> Element<'_, Message> {
                 .size(11)
                 .color(pal.text_faint),
             button(
-                text("Salta")
+                text("Go")
                     .font(theme::ui_font_semibold())
                     .size(12),
             )
@@ -1983,7 +2041,7 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
     } else if app.find_query.is_empty() {
         String::new()
     } else if app.find_matches.is_empty() {
-        "0 ris.".to_string()
+        "0 matches".to_string()
     } else {
         let cur = app.find_active_idx.map(|i| i + 1).unwrap_or(1);
         format!("{cur}/{}", app.find_matches.len())
@@ -2009,7 +2067,7 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
         .padding([3, 6])
         .style(theme::ghost_button)
         .on_press(Message::ToggleReplaceRow),
-        text_input("Trova nel documento...", &app.find_query)
+        text_input("Find in document...", &app.find_query)
             .id(app.find_input_id.clone())
             .on_input(Message::FindQueryChanged)
             .on_submit(Message::FindNext)
@@ -2036,7 +2094,7 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
             .padding([4, 7])
             .style(theme::toggle_toolbar_button(app.find_use_regex))
             .on_press(Message::ToggleFindRegex),
-        button(text("Cartella").size(11))
+        button(text("Folder").size(11))
             .padding([4, 8])
             .style(theme::toggle_toolbar_button(app.find_in_folder))
             .on_press(Message::ToggleFindInFolder),
@@ -2052,9 +2110,9 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
             Space::with_width(22),
             text_input(
                 if app.find_use_regex {
-                    "Sostituisci con... (usa $1, $2 per gruppi)"
+                    "Replace with... (use $1, $2 for groups)"
                 } else {
-                    "Sostituisci con..."
+                    "Replace with..."
                 },
                 &app.replace_query,
             )
@@ -2064,11 +2122,11 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
             .size(12)
             .padding([5, 8])
             .width(Length::Fill),
-            button(text("Sostituisci").size(11))
+            button(text("Replace").size(11))
                 .padding([4, 9])
                 .style(theme::symbol_button)
                 .on_press(Message::ReplaceCurrent),
-            button(text("Tutto").size(11))
+            button(text("All").size(11))
                 .padding([4, 9])
                 .style(theme::symbol_button)
                 .on_press(Message::ReplaceAll),
@@ -2083,9 +2141,9 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
         if app.folder_search_hits.is_empty() {
             folder_col = folder_col.push(
                 text(if app.tab().doc.path.is_none() && app.master_tex_path.is_none() {
-                    "Salva il file per cercare nei .tex/.bib della cartella."
+                    "Save the file to search .tex/.bib files in its folder."
                 } else {
-                    "Nessun risultato nei file .tex/.bib della cartella."
+                    "No matches in project .tex/.bib files."
                 })
                 .size(11)
                 .color(pal.text_faint),
@@ -2093,7 +2151,7 @@ fn view_find_replace_bar(app: &App) -> Element<'_, Message> {
         } else {
             folder_col = folder_col.push(
                 text(format!(
-                    "{} righe trovate nella cartella progetto:",
+                    "{} matching lines in project folder:",
                     app.folder_search_hits.len()
                 ))
                 .font(theme::ui_font_semibold())
@@ -2169,11 +2227,11 @@ fn view_outline_panel(app: &App) -> Element<'_, Message> {
     };
 
     let filters = row![
-        filter_btn("Tutto", OutlineFilter::All),
-        filter_btn("Sez.", OutlineFilter::Sections),
-        filter_btn("Teor.", OutlineFilter::Theorems),
-        filter_btn("Label", OutlineFilter::Labels),
-        filter_btn("File", OutlineFilter::Files),
+        filter_btn("All", OutlineFilter::All),
+        filter_btn("Sec.", OutlineFilter::Sections),
+        filter_btn("Thm.", OutlineFilter::Theorems),
+        filter_btn("Labels", OutlineFilter::Labels),
+        filter_btn("Files", OutlineFilter::Files),
     ]
     .spacing(3);
 
@@ -2194,7 +2252,7 @@ fn view_outline_panel(app: &App) -> Element<'_, Message> {
         .align_y(Alignment::Center);
         if is_pinned {
             r = r.push(
-                button(text("Sblocca").size(10))
+                button(text("Unpin").size(10))
                     .padding([2, 6])
                     .style(theme::ghost_button)
                     .on_press(Message::ClearMaster),
@@ -2214,9 +2272,9 @@ fn view_outline_panel(app: &App) -> Element<'_, Message> {
             .into()
     } else {
         let pin_label = if app.tab().doc.path.is_some() {
-            "Fissa questo file come Master"
+            "Pin current file as Master"
         } else {
-            "Salva il file per fissare il Master"
+            "Save file to pin as Master"
         };
         button(text(pin_label).size(11).color(pal.text_muted))
             .padding([5, 8])
@@ -2237,7 +2295,7 @@ fn view_outline_panel(app: &App) -> Element<'_, Message> {
 
     let body: Element<'_, Message> = if filtered.is_empty() {
         container(
-            text("Nessun elemento trovato.\nUsa \\section{...}, \\begin{theorem}, \\label{...} o \\input{...}.")
+            text("No outline items found.\nUse \\section{...}, \\begin{theorem}, \\label{...}, or \\input{...}.")
                 .size(12)
                 .align_x(Alignment::Center)
                 .color(pal.text_faint),
@@ -2347,7 +2405,7 @@ fn view_outline_panel(app: &App) -> Element<'_, Message> {
     container(
         column![
             row![
-                text("Struttura Progetto")
+                text("Project Outline")
                     .font(theme::ui_font_semibold())
                     .size(13)
                     .color(pal.text_primary),
@@ -2377,9 +2435,9 @@ fn view_pdf_panel(app: &App) -> Element<'_, Message> {
     let panel_pad = pdf_panel_padding(app.window_size.width) as u16;
     let hdr_btn_pad: [u16; 2] = if compact { [2, 6] } else { [3, 8] };
     let header_title = if tab.pdf_total_pages == 0 {
-        "Anteprima PDF".to_string()
+        "PDF Preview".to_string()
     } else {
-        format!("PDF · {} pag.", tab.pdf_total_pages)
+        format!("PDF · {} pp.", tab.pdf_total_pages)
     };
 
     let zoom_pct = (app.pdf_zoom * 100.0).round() as i32;
@@ -2413,7 +2471,7 @@ fn view_pdf_panel(app: &App) -> Element<'_, Message> {
     if tab.last_pdf.is_some() {
         header_row = header_row
             .push(
-                button(text("Lente").size(11))
+                button(text("Loupe").size(11))
                     .padding(hdr_btn_pad)
                     .style(theme::toggle_toolbar_button(app.pdf_magnifier_enabled))
                     .on_press(Message::TogglePdfMagnifier),
@@ -2425,13 +2483,13 @@ fn view_pdf_panel(app: &App) -> Element<'_, Message> {
                     .on_press(Message::SyncPdfToLastEdit),
             )
             .push(
-                button(text("Salva PDF").size(11))
+                button(text("Save PDF").size(11))
                     .padding(hdr_btn_pad)
                     .style(theme::ghost_button)
                     .on_press(Message::SavePdfAs),
             )
             .push(
-                button(text("Esterno").size(11))
+                button(text("External").size(11))
                     .padding(hdr_btn_pad)
                     .style(theme::ghost_button)
                     .on_press(Message::OpenPdfExternal),
@@ -2483,7 +2541,7 @@ fn view_pdf_panel(app: &App) -> Element<'_, Message> {
                         .into()
                 } else {
                     container(
-                        text(format!("Pagina {page_num}..."))
+                        text(format!("Page {page_num}..."))
                             .size(13)
                             .color(theme::LIGHT.text_faint),
                     )
@@ -2567,11 +2625,11 @@ fn view_pdf_panel(app: &App) -> Element<'_, Message> {
     } else {
         container(
             column![
-                text("Nessun PDF generato")
+                text("No PDF generated")
                     .font(theme::ui_font_semibold())
                     .size(14)
                     .color(pal.text_primary),
-                text("Premi Compila (Ctrl+B) per generare e visualizzare l'anteprima.")
+                text("Press Compile (Ctrl+B) to build and preview the document.")
                     .size(12)
                     .align_x(Alignment::Center)
                     .color(pal.text_muted),
@@ -3288,7 +3346,7 @@ fn view_suggestion_popup(
         .push(horizontal_rule(1).style(theme::subtle_rule))
         .push(
             container(
-                text("↑↓ naviga · Tab/Invio accetta · Esc chiudi")
+                text("↑↓ navigate · Tab/Enter accept · Esc dismiss")
                     .font(theme::math_symbol_font())
                     .shaping(Shaping::Advanced)
                     .size(10)
@@ -3316,11 +3374,11 @@ fn view_symbol_palette(app: &App) -> Element<'_, Message> {
     let pal = theme::palette_for(app.dark_mode);
 
     let tabs = row![
-        tab_btn("Logica", PaletteTab::Logic, app.palette_tab),
-        tab_btn("Greco", PaletteTab::Greek, app.palette_tab),
+        tab_btn("Logic", PaletteTab::Logic, app.palette_tab),
+        tab_btn("Greek", PaletteTab::Greek, app.palette_tab),
         tab_btn("Math", PaletteTab::Math, app.palette_tab),
-        tab_btn("Formule", PaletteTab::Formulas, app.palette_tab),
-        tab_btn("Librerie", PaletteTab::Libraries, app.palette_tab),
+        tab_btn("Formulas", PaletteTab::Formulas, app.palette_tab),
+        tab_btn("Packages", PaletteTab::Libraries, app.palette_tab),
     ]
     .spacing(3);
 
@@ -3335,7 +3393,7 @@ fn view_symbol_palette(app: &App) -> Element<'_, Message> {
     container(
         column![
             row![
-                text("Simboli e Librerie")
+                text("Symbols & Packages")
                     .font(theme::ui_font_semibold())
                     .size(13)
                     .color(pal.text_primary),
@@ -3367,7 +3425,7 @@ fn view_libraries_tab(app: &App) -> Element<'_, Message> {
     });
 
     list = list.push(
-        text("PACK RAPIDI")
+        text("QUICK BUNDLES")
             .font(theme::ui_font_semibold())
             .size(10)
             .color(pal.text_faint),
@@ -3380,7 +3438,7 @@ fn view_libraries_tab(app: &App) -> Element<'_, Message> {
             let btn = button(
                 column![
                     text(preset.name).font(theme::ui_font_semibold()).size(12),
-                    text(format!("{} pacchetti", preset.packages.len())).size(10),
+                    text(format!("{} packages", preset.packages.len())).size(10),
                 ]
                 .spacing(1)
                 .align_x(Alignment::Center),
@@ -3414,7 +3472,7 @@ fn view_libraries_tab(app: &App) -> Element<'_, Message> {
 
             let badge: Element<'_, Message> = match (in_doc, tex_available) {
                 (true, true) => container(
-                    text("Inclusa ✓")
+                    text("Included ✓")
                         .font(theme::math_symbol_font())
                         .shaping(Shaping::Advanced)
                         .size(10)
@@ -3423,15 +3481,15 @@ fn view_libraries_tab(app: &App) -> Element<'_, Message> {
                 .padding([2, 6])
                 .style(theme::installed_badge)
                 .into(),
-                (true, false) => container(text("Manca TeX").size(10).color(pal.error))
+                (true, false) => container(text("Missing TeX").size(10).color(pal.error))
                     .padding([2, 6])
                     .style(theme::missing_badge)
                     .into(),
-                (false, true) => container(text("+ Aggiungi").size(10).color(pal.accent))
+                (false, true) => container(text("+ Add").size(10).color(pal.accent))
                     .padding([2, 6])
                     .style(theme::add_badge)
                     .into(),
-                (false, false) => container(text("Non installata").size(10).color(pal.error))
+                (false, false) => container(text("Not installed").size(10).color(pal.error))
                     .padding([2, 6])
                     .style(theme::missing_badge)
                     .into(),
@@ -3440,7 +3498,7 @@ fn view_libraries_tab(app: &App) -> Element<'_, Message> {
             let desc_text = if tex_available {
                 lib.description.to_string()
             } else {
-                format!("{} · Richiede {}", lib.description, lib.texlive_group)
+                format!("{} · Requires {}", lib.description, lib.texlive_group)
             };
 
             let item = button(
@@ -3625,13 +3683,13 @@ fn view_match_panel(app: &App) -> Element<'_, Message> {
     if !app.match_strokes.is_empty() {
         header = header
             .push(
-                button(text("Annulla").size(11))
+                button(text("Undo").size(11))
                     .padding([3, 8])
                     .style(theme::ghost_button)
                     .on_press(Message::MatchUndo),
             )
             .push(
-                button(text("Pulisci").size(11))
+                button(text("Clear").size(11))
                     .padding([3, 8])
                     .style(theme::ghost_button)
                     .on_press(Message::MatchClear),
@@ -3648,16 +3706,16 @@ fn view_match_panel(app: &App) -> Element<'_, Message> {
     let results_area: Element<'_, Message> = if app.match_results.is_empty() {
         container(
             column![
-                text("Disegna un simbolo nel riquadro")
+                text("Draw a symbol in the box")
                     .font(theme::ui_font_semibold())
                     .size(13)
                     .color(pal.text_primary),
-                text("Es. ∀, ∃, ∑, ∫, ∈, ⊆, Δ, ∞, →, ≠, ℝ")
+                text("e.g. ∀, ∃, ∑, ∫, ∈, ⊆, Δ, ∞, →, ≠, ℝ")
                     .font(theme::math_symbol_font())
                     .shaping(Shaping::Advanced)
                     .size(12)
                     .color(pal.text_muted),
-                text("Puoi usare più tratti: ogni tratto aggiorna i suggerimenti in tempo reale.")
+                text("Multi-stroke supported: suggestions update live after each stroke.")
                     .size(11)
                     .align_x(Alignment::Center)
                     .color(pal.text_faint),
@@ -3739,11 +3797,11 @@ fn view_match_panel(app: &App) -> Element<'_, Message> {
     let learned = matcher::learned_count();
     let strokes_label = match app.match_strokes.len() {
         0 if learned > 0 => format!(
-            "Disegna con il mouse · {learned} esempi personali appresi"
+            "Draw with mouse · {learned} personal samples learned"
         ),
-        0 => "Disegna con il mouse · le tue scelte migliorano il riconoscimento".to_string(),
-        1 => "1 tratto · clicca un simbolo per inserirlo".to_string(),
-        n => format!("{n} tratti · clicca un simbolo per inserirlo"),
+        0 => "Draw with mouse · selections improve recognition".to_string(),
+        1 => "1 stroke · click a symbol to insert".to_string(),
+        n => format!("{n} strokes · click a symbol to insert"),
     };
 
     container(
@@ -3779,11 +3837,11 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
 
     let figure_card = container(
         column![
-            text("FIGURA & DRAG-AND-DROP")
+            text("FIGURES & DRAG-AND-DROP")
                 .font(theme::ui_font_semibold())
                 .size(10)
                 .color(pal.text_faint),
-            text("Trascina un file .pdf, .png, .jpg o .svg nella finestra oppure sceglilo dal disco:")
+            text("Drop a .pdf, .png, .jpg, or .svg file into the window, or pick from disk:")
                 .size(11)
                 .color(pal.text_muted),
             row![
@@ -3793,7 +3851,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
             ]
             .spacing(4),
             button(
-                text("+ Inserisci figura dal disco...")
+                text("+ Insert figure from disk...")
                     .font(theme::ui_font_semibold())
                     .size(12),
             )
@@ -3818,12 +3876,12 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
 
     let table_card = container(
         column![
-            text("GENERATORE TABELLE")
+            text("TABLE GENERATOR")
                 .font(theme::ui_font_semibold())
                 .size(10)
                 .color(pal.text_faint),
             row![
-                text("Righe:").size(12).color(pal.text_muted),
+                text("Rows:").size(12).color(pal.text_muted),
                 button(text("-").font(theme::mono_font_bold()).size(12))
                     .padding([2, 8])
                     .style(theme::symbol_button)
@@ -3837,7 +3895,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
                     .style(theme::symbol_button)
                     .on_press(Message::SetTableRows(app.table_rows + 1)),
                 horizontal_space(),
-                text("Col:").size(12).color(pal.text_muted),
+                text("Cols:").size(12).color(pal.text_muted),
                 button(text("-").font(theme::mono_font_bold()).size(12))
                     .padding([2, 8])
                     .style(theme::symbol_button)
@@ -3854,7 +3912,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
             .spacing(4)
             .align_y(Alignment::Center),
             row![
-                text("Allinea:").size(11).color(pal.text_muted),
+                text("Align:").size(11).color(pal.text_muted),
                 align_chip("l", 'l'),
                 align_chip("c", 'c'),
                 align_chip("r", 'r'),
@@ -3866,7 +3924,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
                     .padding([4, 7])
                     .style(theme::toggle_toolbar_button(app.table_booktabs))
                     .on_press(Message::ToggleTableBooktabs),
-                button(text("Intestaz.").size(11))
+                button(text("Header").size(11))
                     .padding([4, 7])
                     .style(theme::toggle_toolbar_button(app.table_header))
                     .on_press(Message::ToggleTableHeader),
@@ -3877,7 +3935,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
             ]
             .spacing(4),
             button(
-                text(format!("+ Inserisci tabella {}×{}", app.table_rows, app.table_cols))
+                text(format!("+ Insert {}×{} table", app.table_rows, app.table_cols))
                     .font(theme::ui_font_semibold())
                     .size(12),
             )
@@ -3893,20 +3951,20 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
     .style(theme::log_inset);
 
     let mut bib_col = column![
-        text("IMPORTA BIBTEX DA DOI / ARXIV")
+        text("IMPORT BIBTEX FROM DOI / ARXIV")
             .font(theme::ui_font_semibold())
             .size(10)
             .color(pal.text_faint),
-        text_input("DOI (10.1145/...) o arXiv (1706.03762)", &app.bib_import_input)
+        text_input("DOI (10.1145/...) or arXiv (1706.03762)", &app.bib_import_input)
             .on_input(Message::BibImportInputChanged)
             .on_submit(Message::FetchBibFromIdentifier)
             .size(12)
             .padding([6, 8]),
         button(
             text(if app.is_fetching_bib {
-                "Scaricamento BibTeX..."
+                "Fetching BibTeX..."
             } else {
-                "Importa voce in .bib"
+                "Import entry to .bib"
             })
             .font(theme::ui_font_semibold())
             .size(12),
@@ -3922,7 +3980,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
         bib_col = bib_col.push(
             button(
                 column![
-                    text(format!("+ Inserisci \\cite{{{}}}", entry.key))
+                    text(format!("+ Insert \\cite{{{}}}", entry.key))
                         .font(theme::mono_font_bold())
                         .size(11)
                         .color(pal.accent),
@@ -3944,19 +4002,19 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
 
     let diff_card = container(
         column![
-            text("REVISIONI CO-AUTORI (LATEXDIFF)")
+            text("TRACK CHANGES (LATEXDIFF)")
                 .font(theme::ui_font_semibold())
                 .size(10)
                 .color(pal.text_faint),
-            text("Genera il PDF con aggiunte in blu e cancellazioni barrate in rosso:")
+            text("Build a diff PDF with additions in blue and deletions struck out in red:")
                 .size(11)
                 .color(pal.text_muted),
-            button(text("Evidenzia modifiche rispetto a Git HEAD").size(12))
+            button(text("Diff against Git HEAD").size(12))
                 .padding([6, 8])
                 .width(Length::Fill)
                 .style(theme::symbol_button)
                 .on_press(Message::RunLatexdiffGit),
-            button(text("Confronta con un file .tex precedente...").size(12))
+            button(text("Compare with an older .tex file...").size(12))
                 .padding([6, 8])
                 .width(Length::Fill)
                 .style(theme::symbol_button)
@@ -3984,7 +4042,7 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
     container(
         column![
             row![
-                text("Asset, Bibliografia e Diff")
+                text("Assets, Bibliography & Diff")
                     .font(theme::ui_font_semibold())
                     .size(13)
                     .color(pal.text_primary),
@@ -4020,7 +4078,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
 
     let mode_tabs = row![
         button(
-            text("Compilazione")
+            text("Compilation")
                 .font(if app.log_tab == LogTab::Compilation {
                     theme::ui_font_semibold()
                 } else {
@@ -4044,7 +4102,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
         .style(theme::tab_button(app.log_tab == LogTab::Linter))
         .on_press(Message::SelectLogTab(LogTab::Linter)),
         button(
-            text("Ortografia")
+            text("Spellcheck")
                 .font(if app.log_tab == LogTab::Spellcheck {
                     theme::ui_font_semibold()
                 } else {
@@ -4063,7 +4121,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
             let (banner_icon, banner_text, banner_fg, banner_bg) = if app.is_compiling {
                 (
                     "●",
-                    "Compilazione in corso...".to_string(),
+                    "Compiling...".to_string(),
                     pal.accent,
                     pal.accent_soft,
                 )
@@ -4073,27 +4131,27 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                         "✓",
                         match &tab.last_pdf {
                             Some(path) => format!(
-                                "Compilazione riuscita · {}",
+                                "Compilation succeeded · {}",
                                 path.file_name()
                                     .and_then(|n| n.to_str())
-                                    .unwrap_or("PDF pronto")
+                                    .unwrap_or("PDF ready")
                             ),
-                            None => "Compilazione riuscita".to_string(),
+                            None => "Compilation succeeded".to_string(),
                         },
                         pal.success,
                         pal.success_soft,
                     ),
                     Some(false) => {
                         let msg = match tab.diagnostics.len() {
-                            0 => "Compilazione fallita — controlla il log tecnico".to_string(),
-                            1 => "1 errore rilevato · clicca per andare alla riga".to_string(),
-                            n => format!("{n} errori rilevati · clicca per andare alla riga"),
+                            0 => "Compilation failed — check raw log".to_string(),
+                            1 => "1 error found · click to jump to line".to_string(),
+                            n => format!("{n} errors found · click to jump to line"),
                         };
                         ("!", msg, pal.error, pal.error_soft)
                     }
                     None => (
                         "●",
-                        "Premi Compila (Ctrl+B) per verificare il documento".to_string(),
+                        "Press Compile (Ctrl+B) to build the document".to_string(),
                         pal.text_muted,
                         pal.bg_elevated,
                     ),
@@ -4129,13 +4187,13 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
             if !tab.diagnostics.is_empty() {
                 for diag in &tab.diagnostics {
                     let line_pill_label = match diag.line {
-                        Some(line) => format!("Riga {line}"),
-                        None => "Errore".to_string(),
+                        Some(line) => format!("Line {line}"),
+                        None => "Error".to_string(),
                     };
 
                     let mut copy_payload = String::new();
                     if let Some(line) = diag.line {
-                        copy_payload.push_str(&format!("Riga {line}: "));
+                        copy_payload.push_str(&format!("Line {line}: "));
                     }
                     copy_payload.push_str(&diag.title);
                     if !diag.explanation.is_empty() {
@@ -4158,7 +4216,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                         .style(theme::missing_badge),
                         horizontal_space(),
                         button(
-                            text("Copia")
+                            text("Copy")
                                 .font(theme::ui_font_semibold())
                                 .size(11)
                                 .color(pal.text_muted),
@@ -4173,7 +4231,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                     if let Some(line) = diag.line {
                         card_top = card_top.push(
                             button(
-                                text("Vai alla riga ↗")
+                                text("Go to line ↗")
                                     .font(theme::math_symbol_font())
                                     .shaping(Shaping::Advanced)
                                     .size(11)
@@ -4214,9 +4272,9 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
             }
 
             let raw_toggle_label = if tab.show_raw_log {
-                "Nascondi log tecnico"
+                "Hide raw log"
             } else {
-                "Mostra log tecnico"
+                "Show raw log"
             };
 
             content_col = content_col.push(
@@ -4231,7 +4289,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                     .style(theme::ghost_button)
                     .on_press(Message::ToggleRawLog),
                     button(
-                        text("Copia log")
+                        text("Copy log")
                             .font(theme::ui_font_semibold())
                             .size(11)
                             .color(pal.text_muted),
@@ -4313,16 +4371,16 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
 
             let toolbar = row![
                 text(if app.is_linting {
-                    "Analisi tipografica chktex in corso..."
+                    "Running chktex linter..."
                 } else if tab.lint_warnings.is_empty() {
-                    "Nessun avviso tipografico rilevato da chktex."
+                    "No typographic warnings detected by chktex."
                 } else {
-                    "Suggerimenti tipografici non bloccanti per la pubblicazione:"
+                    "Non-blocking typographic suggestions:"
                 })
                 .size(12)
                 .color(pal.text_muted),
                 horizontal_space(),
-                button(text("Rianalizza").size(11))
+                button(text("Re-check").size(11))
                     .padding([4, 9])
                     .style(theme::symbol_button)
                     .on_press(Message::RunChktex),
@@ -4336,7 +4394,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                     column![
                         row![
                             container(
-                                text(format!("Riga {} · #{}", w.line, w.code))
+                                text(format!("Line {} · #{}", w.line, w.code))
                                     .font(theme::mono_font_bold())
                                     .size(10)
                                     .color(pal.accent),
@@ -4344,7 +4402,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                             .padding([2, 6])
                             .style(theme::add_badge),
                             horizontal_space(),
-                            text("Salta ↗")
+                            text("Jump ↗")
                                 .font(theme::math_symbol_font())
                                 .shaping(Shaping::Advanced)
                                 .size(11)
@@ -4385,16 +4443,16 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
             };
 
             let top_controls = row![
-                text("Lingua:").size(12).color(pal.text_muted),
-                lang_chip("IT", "it_IT"),
+                text("Language:").size(12).color(pal.text_muted),
                 lang_chip("EN", "en_US"),
-                lang_chip("IT+EN", "it_IT,en_US"),
+                lang_chip("IT", "it_IT"),
+                lang_chip("EN+IT", "en_US,it_IT"),
                 horizontal_space(),
                 button(
                     text(if app.is_spellchecking {
-                        "Controllo..."
+                        "Checking..."
                     } else {
-                        "Avvia controllo"
+                        "Check spelling"
                     })
                     .font(theme::ui_font_semibold())
                     .size(11),
@@ -4416,7 +4474,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
             match &tab.spell_outcome {
                 None => {
                     spell_col = spell_col.push(
-                        text("Premi 'Avvia controllo' per verificare il testo ignorando comandi LaTeX e blocchi matematici.")
+                        text("Click 'Check spelling' to scan prose while ignoring LaTeX commands and math blocks.")
                             .size(12)
                             .color(pal.text_muted),
                     );
@@ -4425,11 +4483,11 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                     spell_col = spell_col.push(
                         container(
                             column![
-                                text(format!("Dizionario hunspell '{lang}' non installato"))
+                                text(format!("Hunspell dictionary '{lang}' not installed"))
                                     .font(theme::ui_font_semibold())
                                     .size(13)
                                     .color(pal.error),
-                                text("Per abilitare il correttore ortografico su Arch Linux esegui:")
+                                text("To enable spellchecking, install the dictionary:")
                                     .size(12)
                                     .color(pal.text_muted),
                                 text(hint)
@@ -4449,7 +4507,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                 }
                 Some(SpellCheckOutcome::Ok(issues)) if issues.is_empty() => {
                     spell_col = spell_col.push(
-                        text("✓ Nessun errore ortografico trovato nel testo.")
+                        text("✓ No spelling issues found.")
                             .font(theme::math_symbol_font())
                             .shaping(Shaping::Advanced)
                             .size(12)
@@ -4459,15 +4517,15 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                 Some(SpellCheckOutcome::Ok(issues)) => {
                     for issue in issues {
                         let sug_str = if issue.suggestions.is_empty() {
-                            "Nessun suggerimento".to_string()
+                            "No suggestions".to_string()
                         } else {
-                            format!("Suggerimenti: {}", issue.suggestions.join(", "))
+                            format!("Suggestions: {}", issue.suggestions.join(", "))
                         };
                         let card = button(
                             column![
                                 row![
                                     container(
-                                        text(format!("Riga {}", issue.line))
+                                        text(format!("Line {}", issue.line))
                                             .font(theme::mono_font_bold())
                                             .size(10)
                                             .color(pal.accent),
@@ -4479,7 +4537,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
                                         .size(13)
                                         .color(pal.text_primary),
                                     horizontal_space(),
-                                    text("Salta ↗")
+                                    text("Jump ↗")
                                         .font(theme::math_symbol_font())
                                         .shaping(Shaping::Advanced)
                                         .size(11)
@@ -4518,12 +4576,12 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
     container(
         column![
             row![
-                text("Log e Controllo Qualità")
+                text("Logs & Quality Checks")
                     .font(theme::ui_font_semibold())
                     .size(13)
                     .color(pal.text_primary),
                 horizontal_space(),
-                button(text("Pulisci ausiliari").size(11))
+                button(text("Clean aux files").size(11))
                     .padding([3, 8])
                     .style(theme::ghost_button)
                     .on_press(Message::CleanBuild),

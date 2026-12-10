@@ -862,13 +862,29 @@ fn tokenize_line(
                 let next_ch = line[i..].chars().next().unwrap();
                 if next_ch.is_alphabetic() {
                     i += next_ch.len_utf8();
+                } else if matches!(next_ch, '\'' | '’') {
+                    let after = i + next_ch.len_utf8();
+                    if after < len && line[after..].chars().next().is_some_and(char::is_alphabetic) {
+                        i = after;
+                    } else {
+                        break;
+                    }
                 } else {
                     break;
                 }
             }
-            let word = &line[start..i];
-            if misspelled.contains(word) || misspelled.contains(&word.to_lowercase()) {
-                tokens.push((start..i, Token::Misspelled));
+            let raw_word = &line[start..i];
+            if let Some((rel_start, stem_len, normalized)) =
+                crate::quality::normalize_prose_word_token(raw_word)
+            {
+                if misspelled.contains(&normalized)
+                    || misspelled.contains(&normalized.to_lowercase())
+                {
+                    tokens.push((
+                        (start + rel_start)..(start + rel_start + stem_len),
+                        Token::Misspelled,
+                    ));
+                }
             }
             continue;
         }

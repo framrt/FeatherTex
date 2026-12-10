@@ -11,7 +11,7 @@ if [[ ! -x "$BIN_PATH" ]] && [[ -x "$ROOT_DIR/feathertex" ]]; then
   BIN_PATH="$ROOT_DIR/feathertex"
 fi
 if [[ ! -x "$BIN_PATH" ]]; then
-  echo "Compilazione release in corso..."
+  echo "Building release binary..."
   (cd "$ROOT_DIR" && cargo build --release --locked)
   BIN_PATH="$ROOT_DIR/target/release/feathertex"
 fi
@@ -58,10 +58,10 @@ Installed-Size: $INSTALLED_KB
 Maintainer: FeatherTex Contributors <noreply@example.invalid>
 Depends: libc6 (>= 2.35)
 Recommends: curl, libpoppler-glib8 | libpoppler-glib8t64, libcairo2, libglib2.0-0 | libglib2.0-0t64, texlive-latex-base, texlive-latex-recommended, texlive-science, texlive-extra-utils, biber, chktex, hunspell, hunspell-it, hunspell-en-us, latexdiff, poppler-utils
-Description: Editor LaTeX leggero e veloce per ricercatori
- FeatherTex combina scrittura fluida con preamboli .fmt precompilati,
- anteprima PDF Poppler+Cairo, ricette di compilazione, Outline multi-file,
- autocompletamento di \cite e \ref, import DOI/arXiv e controllo qualità.
+Description: Lightweight and fast LaTeX editor for researchers
+ FeatherTex combines responsive editing with precompiled .fmt preambles,
+ Poppler+Cairo PDF preview, build recipes, multi-file Outline,
+ \cite and \ref autocompletion, DOI/arXiv import, and quality checks.
 EOF
 
 chmod 0755 "$PKG_ROOT/DEBIAN"
@@ -80,6 +80,6 @@ else
   (cd "$STAGE" && ar -rcD "$OUT_DEB" debian-binary control.tar.gz data.tar.gz)
 fi
 
-echo "Pacchetto .deb creato: $OUT_DEB"
+echo "Created .deb package: $OUT_DEB"
 ls -lh "$OUT_DEB"
 

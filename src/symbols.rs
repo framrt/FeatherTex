@@ -29,12 +29,12 @@ impl LibraryCategory {
 
     pub fn title(self) -> &'static str {
         match self {
-            LibraryCategory::CoreMath => "Core, Algebra e Teoremi",
-            LibraryCategory::AnalysisPhysics => "Analisi, Calcolo e Fisica",
-            LibraryCategory::LogicCs => "Logica e Informatica",
-            LibraryCategory::GraphicsDiagrams => "Grafici, Diagrammi e Box",
-            LibraryCategory::Bibliography => "Bibliografia e Pubblicazione",
-            LibraryCategory::Typography => "Tipografia e Riferimenti",
+            LibraryCategory::CoreMath => "Core, Algebra & Theorems",
+            LibraryCategory::AnalysisPhysics => "Analysis, Calculus & Physics",
+            LibraryCategory::LogicCs => "Logic & Computer Science",
+            LibraryCategory::GraphicsDiagrams => "Plots, Diagrams & Boxes",
+            LibraryCategory::Bibliography => "Bibliography & Publishing",
+            LibraryCategory::Typography => "Typography & References",
         }
     }
 }
@@ -86,7 +86,7 @@ pub const LIBRARY_PRESETS: &[LibraryPreset] = &[
         packages: &["amsmath", "amssymb", "amsthm", "mathtools", "bm"],
     },
     LibraryPreset {
-        name: "Analisi & Fisica",
+        name: "Analysis & Physics",
         packages: &[
             "amsmath",
             "amssymb",
@@ -98,7 +98,7 @@ pub const LIBRARY_PRESETS: &[LibraryPreset] = &[
         ],
     },
     LibraryPreset {
-        name: "Logica & CS",
+        name: "Logic & CS",
         packages: &[
             "amsmath",
             "amssymb",
@@ -109,11 +109,11 @@ pub const LIBRARY_PRESETS: &[LibraryPreset] = &[
         ],
     },
     LibraryPreset {
-        name: "Grafici & Diag.",
+        name: "Plots & Diagrams",
         packages: &["tikz", "tikz-cd", "pgfplots", "xcolor", "tcolorbox"],
     },
     LibraryPreset {
-        name: "Paper / Ricerca",
+        name: "Paper / Research",
         packages: &[
             "amsmath",
             "amssymb",
@@ -307,7 +307,7 @@ pub const MATH_SYMBOLS: &[SymbolItem] = &[
 pub const FORMULAS: &[FormulaItem] = &[
     FormulaItem {
         glyph: "a/b",
-        label: "Frazione  \\frac{a}{b}",
+        label: "Fraction  \\frac{a}{b}",
         insert: "\\frac{a}{b}",
         context: FormulaContext::InlineMath,
         required_package: None,
@@ -315,7 +315,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "dy/dx",
-        label: "Derivata (physics)  \\dv{f}{x}",
+        label: "Derivative (physics)  \\dv{f}{x}",
         insert: "\\dv{f}{x}",
         context: FormulaContext::InlineMath,
         required_package: Some("physics"),
@@ -323,7 +323,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "∂f/∂x",
-        label: "Derivata parziale  \\frac{\\partial f}{\\partial x}",
+        label: "Partial derivative  \\frac{\\partial f}{\\partial x}",
         insert: "\\frac{\\partial f}{\\partial x}",
         context: FormulaContext::InlineMath,
         required_package: None,
@@ -331,7 +331,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "nCk",
-        label: "Coefficiente binomiale  \\binom{n}{k}",
+        label: "Binomial coefficient  \\binom{n}{k}",
         insert: "\\binom{n}{k}",
         context: FormulaContext::InlineMath,
         required_package: Some("amsmath"),
@@ -339,7 +339,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "⟨φ|ψ⟩",
-        label: "Notazione di Dirac  \\langle \\phi \\mid \\psi \\rangle",
+        label: "Dirac notation  \\langle \\phi \\mid \\psi \\rangle",
         insert: "\\langle \\phi \\mid \\psi \\rangle",
         context: FormulaContext::InlineMath,
         required_package: None,
@@ -347,7 +347,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "P / C",
-        label: "Regola di inferenza",
+        label: "Inference rule",
         insert: "  \\frac{P_1 \\quad P_2}{C}",
         context: FormulaContext::DisplayMath,
         required_package: None,
@@ -355,7 +355,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "{P}C{Q}",
-        label: "Tripla di Hoare",
+        label: "Hoare triple",
         insert: "\\{ P \\}\\; C \\;\\{ Q \\}",
         context: FormulaContext::InlineMath,
         required_package: None,
@@ -363,7 +363,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "a = b",
-        label: "Ambiente align*",
+        label: "align* environment",
         insert: "\\begin{align*}\n  a &= b \\\\\n\\end{align*}\n",
         context: FormulaContext::Block,
         required_package: Some("amsmath"),
@@ -371,15 +371,15 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "{ x",
-        label: "Sistema / cases",
-        insert: "\\begin{cases}\n  x & \\text{se } x \\ge 0 \\\\\n  -x & \\text{altrimenti}\n\\end{cases}",
+        label: "Piecewise / cases",
+        insert: "\\begin{cases}\n  x & \\text{if } x \\ge 0 \\\\\n  -x & \\text{otherwise}\n\\end{cases}",
         context: FormulaContext::DisplayMath,
         required_package: Some("amsmath"),
         preamble_setup: None,
     },
     FormulaItem {
         glyph: "[a b]",
-        label: "Matrice 2x2 (bmatrix)",
+        label: "2x2 Matrix (bmatrix)",
         insert: "\\begin{bmatrix}\n  a & b \\\\\n  c & d\n\\end{bmatrix}",
         context: FormulaContext::DisplayMath,
         required_package: Some("amsmath"),
@@ -387,7 +387,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "[3×3]",
-        label: "Matrice 3x3 (pmatrix)",
+        label: "3x3 Matrix (pmatrix)",
         insert: "\\begin{pmatrix}\n  a_{11} & a_{12} & a_{13} \\\\\n  a_{21} & a_{22} & a_{23} \\\\\n  a_{31} & a_{32} & a_{33}\n\\end{pmatrix}",
         context: FormulaContext::DisplayMath,
         required_package: Some("amsmath"),
@@ -395,7 +395,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "□",
-        label: "Ambiente proof",
+        label: "proof environment",
         insert: "\\begin{proof}\n  \n\\end{proof}\n",
         context: FormulaContext::Block,
         required_package: Some("amsthm"),
@@ -403,23 +403,23 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "Thm",
-        label: "Ambiente theorem",
+        label: "theorem environment",
         insert: "\\begin{theorem}\n  \n\\end{theorem}\n",
         context: FormulaContext::Block,
         required_package: Some("amsthm"),
-        preamble_setup: Some("\\newtheorem{theorem}{Teorema}"),
+        preamble_setup: Some("\\newtheorem{theorem}{Theorem}"),
     },
     FormulaItem {
         glyph: "Def",
-        label: "Ambiente definition",
+        label: "definition environment",
         insert: "\\begin{definition}\n  \n\\end{definition}\n",
         context: FormulaContext::Block,
         required_package: Some("amsthm"),
-        preamble_setup: Some("\\newtheorem{definition}{Definizione}"),
+        preamble_setup: Some("\\newtheorem{definition}{Definition}"),
     },
     FormulaItem {
         glyph: "A → B",
-        label: "Diagramma commutativo (tikz-cd)",
+        label: "Commutative diagram (tikz-cd)",
         insert: "\\begin{tikzcd}\n  A \\arrow[r, \"f\"] \\arrow[d, \"g\"'] & B \\arrow[d, \"h\"] \\\\\n  C \\arrow[r, \"k\"'] & D\n\\end{tikzcd}",
         context: FormulaContext::DisplayMath,
         required_package: Some("tikz-cd"),
@@ -427,7 +427,7 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "f(x)",
-        label: "Grafico funzione (pgfplots)",
+        label: "Function plot (pgfplots)",
         insert: "\\begin{tikzpicture}\n  \\begin{axis}[xlabel=$x$, ylabel=$f(x)$, grid=major]\n    \\addplot[domain=-2:2, samples=100, thick] {x^2};\n  \\end{axis}\n\\end{tikzpicture}\n",
         context: FormulaContext::Block,
         required_package: Some("pgfplots"),
@@ -435,8 +435,8 @@ pub const FORMULAS: &[FormulaItem] = &[
     },
     FormulaItem {
         glyph: "Algo",
-        label: "Algoritmo (algorithm2e)",
-        insert: "\\begin{algorithm}[H]\n  \\caption{Titolo algoritmo}\n  \\KwIn{Input}\n  \\KwOut{Output}\n  \\Return{risultato}\\;\n\\end{algorithm}\n",
+        label: "Algorithm (algorithm2e)",
+        insert: "\\begin{algorithm}[H]\n  \\caption{Algorithm title}\n  \\KwIn{Input}\n  \\KwOut{Output}\n  \\Return{result}\\;\n\\end{algorithm}\n",
         context: FormulaContext::Block,
         required_package: Some("algorithm2e"),
         preamble_setup: None,
@@ -444,249 +444,249 @@ pub const FORMULAS: &[FormulaItem] = &[
 ];
 
 pub const MATH_LIBRARIES: &[MathLibrary] = &[
-    // Core, Algebra e Teoremi
+    // Core, Algebra & Theorems
     MathLibrary {
         package: "amsmath",
-        description: "Ambienti equazioni avanzati (align, gather, cases, matrici)",
+        description: "Advanced equation environments (align, gather, cases, matrices)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latex",
     },
     MathLibrary {
         package: "amssymb",
-        description: "Simboli matematici AMS (\\mathbb, \\vdash, \\models, \\Box)",
+        description: "AMS mathematical symbols (\\mathbb, \\vdash, \\models, \\Box)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-basic",
     },
     MathLibrary {
         package: "amsthm",
-        description: "Ambienti theorem, lemma, proposition, definition e proof",
+        description: "Theorem, lemma, proposition, definition, and proof environments",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latex",
     },
     MathLibrary {
         package: "mathtools",
-        description: "Estensioni di amsmath (\\coloneqq, dcases, delimitatori)",
+        description: "Extensions to amsmath (\\coloneqq, dcases, paired delimiters)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latexrecommended",
     },
     MathLibrary {
         package: "bm",
-        description: "Grassetto matematico per vettori, matrici e lettere greche (\\bm)",
+        description: "Bold math symbols for vectors, matrices, and Greek letters (\\bm)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latex",
     },
     MathLibrary {
         package: "mathrsfs",
-        description: "Lettere calligrafiche eleganti (\\mathscr{L}, \\mathscr{F})",
+        description: "Ralph Smith's Formal Script calligraphic letters (\\mathscr{L}, \\mathscr{F})",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-fontsrecommended",
     },
     MathLibrary {
         package: "dsfont",
-        description: "Blackboard bold esteso (\\mathds{1} per funzioni indicatrici)",
+        description: "Extended double-stroke blackboard bold (\\mathds{1} for indicator functions)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-fontsextra",
     },
     MathLibrary {
         package: "cancel",
-        description: "Semplificazioni e barre di cancellazione (\\cancel, \\cancelto)",
+        description: "Strike-through cancellation lines in math (\\cancel, \\cancelto)",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "nicematrix",
-        description: "Matrici evolute con blocchi, linee tratteggiate e annotazioni",
+        description: "Enhanced matrices with blocks, dashed rules, and annotations",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "thmtools",
-        description: "Teoremi personalizzati, elenchi teoremi e restatable",
+        description: "Customizable theorem styles, lists of theorems, and restatable",
         category: LibraryCategory::CoreMath,
         texlive_group: "texlive-latexextra",
     },
-    // Analisi, Calcolo e Fisica
+    // Analysis, Calculus & Physics
     MathLibrary {
         package: "physics",
-        description: "Derivate (\\dv, \\pdv), vettori, operatori e notazione Dirac",
+        description: "Derivatives (\\dv, \\pdv), vectors, operators, and Dirac notation",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "derivative",
-        description: "Derivate ordinarie e parziali moderne (\\odv, \\pdv)",
+        description: "Modern ordinary and partial derivatives (\\odv, \\pdv)",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "esint",
-        description: "Integrali multipli e chiusi estesi (\\oiint, \\fint, \\iint)",
+        description: "Extended multiple and contour integral symbols (\\oiint, \\fint, \\iint)",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-fontsextra",
     },
     MathLibrary {
         package: "siunitx",
-        description: "Unità di misura SI e formattazione scientifica (\\qty, \\num)",
+        description: "SI units and scientific number formatting (\\qty, \\num)",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "braket",
-        description: "Notazione di Dirac leggera (\\bra, \\ket, \\braket, \\set)",
+        description: "Lightweight Dirac bra-ket notation (\\bra, \\ket, \\braket, \\set)",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "tensor",
-        description: "Indici covarianti e controvarianti per calcolo tensoriale",
+        description: "Covariant and contravariant indices for tensor calculus",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "diffcoeff",
-        description: "Coefficienti differenziali e derivate parziali (\\diff, \\diffp)",
+        description: "Differential coefficients and partial derivatives (\\diff, \\diffp)",
         category: LibraryCategory::AnalysisPhysics,
         texlive_group: "texlive-mathscience",
     },
-    // Logica e Informatica
+    // Logic & Computer Science
     MathLibrary {
         package: "stmaryrd",
-        description: "Parentesi semantiche (\\llbracket, \\rrbracket) e simboli logici",
+        description: "Semantic brackets (\\llbracket, \\rrbracket) and logic symbols",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-fontsextra",
     },
     MathLibrary {
         package: "bussproofs",
-        description: "Alberi di derivazione e calcolo dei sequenti",
+        description: "Proof trees and sequent calculus derivations",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "ebproof",
-        description: "Alberi di prova in stile deduzione naturale (prooftree)",
+        description: "Natural deduction style proof trees (prooftree)",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "algorithm2e",
-        description: "Pseudocodice strutturato e algoritmi numerati",
+        description: "Structured pseudocode and numbered algorithms",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "algpseudocode",
-        description: "Pseudocodice classico (algorithmic, \\State, \\For, \\While)",
+        description: "Classic algorithmic pseudocode (algorithmic, \\State, \\For, \\While)",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-mathscience",
     },
     MathLibrary {
         package: "listings",
-        description: "Evidenziazione e impaginazione di codice sorgente",
+        description: "Source code syntax highlighting and typesetting",
         category: LibraryCategory::LogicCs,
         texlive_group: "texlive-latexrecommended",
     },
-    // Grafici, Diagrammi e Box
+    // Plots, Diagrams & Boxes
     MathLibrary {
         package: "tikz",
-        description: "Grafici vettoriali, automi, alberi e figure geometriche",
+        description: "Vector graphics, automata, trees, and geometric figures",
         category: LibraryCategory::GraphicsDiagrams,
         texlive_group: "texlive-pictures",
     },
     MathLibrary {
         package: "tikz-cd",
-        description: "Diagrammi commutativi per algebra e teoria delle categorie",
+        description: "Commutative diagrams for algebra and category theory",
         category: LibraryCategory::GraphicsDiagrams,
         texlive_group: "texlive-pictures",
     },
     MathLibrary {
         package: "pgfplots",
-        description: "Plot 2D/3D di funzioni matematiche e dati sperimentali",
+        description: "2D/3D plots of mathematical functions and experimental data",
         category: LibraryCategory::GraphicsDiagrams,
         texlive_group: "texlive-pictures",
     },
     MathLibrary {
         package: "xcolor",
-        description: "Colori personalizzati per formule, testo e diagrammi",
+        description: "Custom colors for formulas, text, and diagrams",
         category: LibraryCategory::GraphicsDiagrams,
         texlive_group: "texlive-latexrecommended",
     },
     MathLibrary {
         package: "tcolorbox",
-        description: "Riquadri eleganti e colorati per teoremi, definizioni ed esempi",
+        description: "Framed and colored boxes for theorems, definitions, and examples",
         category: LibraryCategory::GraphicsDiagrams,
         texlive_group: "texlive-latexextra",
     },
-    // Bibliografia e Pubblicazione
+    // Bibliography & Publishing
     MathLibrary {
         package: "biblatex",
-        description: "Bibliografia moderna con Biber (\\addbibresource, \\parencite, \\printbibliography)",
+        description: "Modern bibliography management with Biber (\\addbibresource, \\parencite, \\printbibliography)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-bibtexextra",
     },
     MathLibrary {
         package: "natbib",
-        description: "Citazioni accademiche autore-anno/numeriche con BibTeX (\\citet, \\citep)",
+        description: "Author-year and numerical citations with BibTeX (\\citet, \\citep)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexrecommended",
     },
     MathLibrary {
         package: "csquotes",
-        description: "Virgolette tipografiche multilingua (richiesto/consigliato da biblatex)",
+        description: "Context-sensitive multilingual quotations (recommended by biblatex)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexrecommended",
     },
     MathLibrary {
         package: "booktabs",
-        description: "Tabelle scientifiche professionali (\\toprule, \\midrule, \\bottomrule)",
+        description: "Publication-quality tables (\\toprule, \\midrule, \\bottomrule)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexrecommended",
     },
     MathLibrary {
         package: "subcaption",
-        description: "Sottofigure e sottotabelle affiancate con etichette (subfigure)",
+        description: "Side-by-side subfigures and subtables with captions (subfigure)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "glossaries",
-        description: "Glossari, indici terminologici e acronimi automatici (\\gls)",
+        description: "Automatic glossaries, terminology lists, and acronyms (\\gls)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "minted",
-        description: "Codice sorgente evidenziato con Pygments (richiede --shell-escape)",
+        description: "Pygments-powered source code highlighting (requires --shell-escape)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "orcidlink",
-        description: "Badge cliccabile ORCID per gli autori di articoli e paper (\\orcidlink)",
+        description: "Clickable ORCID badge for paper authors (\\orcidlink)",
         category: LibraryCategory::Bibliography,
         texlive_group: "texlive-latexextra",
     },
-    // Tipografia e Riferimenti
+    // Typography & References
     MathLibrary {
         package: "hyperref",
-        description: "Collegamenti ipertestuali cliccabili su equazioni e sezioni",
+        description: "Clickable hyperlinks for equations, sections, and URLs",
         category: LibraryCategory::Typography,
         texlive_group: "texlive-latex",
     },
     MathLibrary {
         package: "cleveref",
-        description: "Riferimenti intelligenti automatici (\\cref{thm:1})",
+        description: "Smart automatic cross-references (\\cref{thm:1})",
         category: LibraryCategory::Typography,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "enumitem",
-        description: "Liste personalizzabili per ipotesi e dimostrazioni",
+        description: "Customizable list environments for hypotheses and proofs",
         category: LibraryCategory::Typography,
         texlive_group: "texlive-latexextra",
     },
     MathLibrary {
         package: "geometry",
-        description: "Controllo preciso di margini, formato pagina e layout",
+        description: "Precise control over page margins, paper size, and layout",
         category: LibraryCategory::Typography,
         texlive_group: "texlive-latexrecommended",
     },

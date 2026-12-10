@@ -74,11 +74,7 @@ pub fn load_recent() -> Vec<PathBuf> {
         .collect()
 }
 
-pub fn record_recent(files: &mut Vec<PathBuf>, new_path: PathBuf) {
-    files.retain(|p| p != &new_path);
-    files.insert(0, new_path);
-    files.truncate(MAX_RECENT);
-
+fn persist_recent(files: &[PathBuf]) {
     if let Some(store) = storage_path() {
         if let Some(parent) = store.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -89,5 +85,27 @@ pub fn record_recent(files: &mut Vec<PathBuf>, new_path: PathBuf) {
             .collect::<Vec<_>>()
             .join("\n");
         let _ = std::fs::write(store, body);
+    }
+}
+
+pub fn record_recent(files: &mut Vec<PathBuf>, new_path: PathBuf) {
+    files.retain(|p| p != &new_path);
+    files.insert(0, new_path);
+    files.truncate(MAX_RECENT);
+    persist_recent(files);
+}
+
+pub fn remove_recent(files: &mut Vec<PathBuf>, target: &Path) {
+    let before = files.len();
+    files.retain(|p| p != target);
+    if files.len() != before {
+        persist_recent(files);
+    }
+}
+
+pub fn clear_recent(files: &mut Vec<PathBuf>) {
+    if !files.is_empty() {
+        files.clear();
+        persist_recent(files);
     }
 }
