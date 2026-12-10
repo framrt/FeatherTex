@@ -5,64 +5,87 @@
 <h1 align="center">FeatherTex</h1>
 
 <p align="center">
-  Editor LaTeX desktop nativo, leggero e veloce scritto in <strong>Rust</strong> e <strong>Iced</strong>.<br/>
-  Pensato per tesi, articoli scientifici e progetti multi-file.
+  Lightweight, native desktop LaTeX editor built with <strong>Rust</strong> and <strong>Iced</strong>.<br/>
+  Designed for theses, scientific papers, and fast multi-file workflows.
 </p>
 
 <p align="center">
-  <a href="https://github.com/framrt/FeatherTex/releases/latest"><strong>Scarica l'ultima release (.deb / Arch / Windows)</strong></a>
+  <a href="https://github.com/framrt/FeatherTex/releases/latest"><strong>Download Latest Release (.deb / Arch / Windows)</strong></a>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/editor-preview.png" alt="FeatherTex multi-file editor, project outline, and integrated PDF preview" width="920" />
 </p>
 
 ---
 
-## Funzionalità principali
+## Key Features
 
-**Compilazione & Anteprima PDF**
-- **Ricette pronte e personalizzabili**: `pdfLaTeX`, `LuaLaTeX`, `XeLaTeX`, `BibTeX`, `Biber`, `latexmk`, glossari e supporto `--shell-escape` e commenti magici (`% !TeX root`, `!TeX program`, `!BIB program`).
-- **Compila isolato**: genera l'anteprima del singolo capitolo aperto ereditando automaticamente il preambolo del `main.tex`, senza uscire dal file su cui stai scrivendo né toccare l'intero progetto.
-- **Output ordinato**: file generati suddivisi automaticamente in `output/` (`pdf/`, `log/`, `bibliografia/`, `synctex/`, `ausiliari/`, `diff/`) lasciando pulita la cartella dei sorgenti.
-- **Visualizzatore integrato**: rendering nativo Poppler/Cairo (fallback `pdftocairo`/`pdftoppm`), precompilazione live `.fmt`, **SyncTeX** bidirezionale, **lente di ingrandimento** disattivabile ed esportazione PDF.
+**Compilation & PDF Preview**
+- **Built-in & Custom Recipes**: `pdfLaTeX`, `LuaLaTeX`, `XeLaTeX`, `BibTeX`, `Biber`, `latexmk`, glossaries, `--shell-escape`, and magic comments (`% !TeX root`, `!TeX program`, `!BIB program`).
+- **Isolated Chapter Preview**: Compile only the currently open chapter while inheriting the `main.tex` preamble automatically, without modifying your project structure.
+- **Clean Output Folders**: Generated build artifacts are neatly organized inside `output/` (`pdf/`, `log/`, `bibliografia/`, `synctex/`, `ausiliari/`, `diff/`), keeping your source folder clean.
+- **Native PDF Viewer**: Fast Poppler/Cairo rendering (`pdftocairo`/`pdftoppm` fallback), live `.fmt` preamble precompilation, bidirectional **SyncTeX**, toggleable **PDF magnifier**, and one-click PDF export.
 
-**Progetti multi-file & Scrittura**
-- **Gestione progetto intelligente**: master fissabile (`Fissa Master`), associazione automatica dei file `.bib` al `main.tex` e apertura di nuovi file nella finestra già attiva.
-- **Navigazione & Modifica**: pannello `Struttura` multi-file (`\input`, `\include`), ricerca con Regex su file o cartella (`Ctrl+F`/`Ctrl+H`), completamento di `\cite{...}`, `\ref{...}` e comandi LaTeX.
+**Multi-File Projects & Editing**
+- **Smart Project Linking**: Pin a master document (`Pin Master`), automatically link standalone `.bib` files to their sibling `main.tex`, and open files in the existing window via single-instance IPC.
+- **Navigation & Autocomplete**: Multi-file `Outline` panel (`\input`, `\include`), Regex search & replace across files or folders (`Ctrl+F` / `Ctrl+H`), and context-aware autocomplete for `\cite{...}`, `\ref{...}`, and LaTeX commands.
 
-**Asset, Simboli & Qualità**
-- **Media & Tabelle**: drag-and-drop immagini in `figures/`, generatore tabelle `booktabs`, importazione BibTeX da DOI o arXiv ID.
-- **Simboli & Controlli**: palette simboli, lavagna a mano libera `Match`, conteggio parole (`texcount`), linter (`chktex`), ortografia `hunspell` (`IT`/`EN`) e `latexdiff`.
-- **Desktop**: tema chiaro/scuro, impostazioni persistenti e aggiornamento automatico integrato da GitHub Releases.
+**Assets, Symbols & Quality**
+- **Media & Tables**: Drag-and-drop image insertion into `figures/`, visual `booktabs` table generator, and BibTeX import from DOI or arXiv ID.
+- **Symbols & Diagnostics**: Symbol palette, freehand **`Match`** symbol recognizer, word count (`texcount`), linter (`chktex`), `hunspell` spellcheck (`IT` / `EN`), and `latexdiff`.
+- **Desktop Integration**: Light & dark themes, persistent preferences, and automatic in-app updates from GitHub Releases.
 
 ---
 
-## Installazione rapida
+## Feature Showcase
 
-Scarica i pacchetti precompilati dalle [GitHub Releases](https://github.com/framrt/FeatherTex/releases/latest):
+**Dark Mode & Live PDF Magnifier** — Inspect dense equations, subscripts, and figures at `2.6x` without changing page zoom.
+<p align="center">
+  <img src="assets/screenshots/dark-magnifier.png" alt="Dark theme with PDF magnifier lens over a mathematical equation" width="880" />
+</p>
+
+**Handwritten Symbol Recognition (`Match`)** — Sketch mathematical symbols freehand and insert matching LaTeX commands in one click.
+<p align="center">
+  <img src="assets/screenshots/match-symbols.png" alt="Handwritten symbol recognition panel matching Sigma and summation commands" width="880" />
+</p>
+
+**Assets, Tables, BibTeX & Diff Tools** — Insert scaled figures, generate `booktabs` tables, fetch citations by DOI/arXiv, or compare revisions with `latexdiff`.
+<p align="center">
+  <img src="assets/screenshots/assets-panel.png" alt="Assets, table generator, DOI/arXiv BibTeX importer, and latexdiff sidebar" width="880" />
+</p>
+
+---
+
+## Quick Install
+
+Download prebuilt packages from [GitHub Releases](https://github.com/framrt/FeatherTex/releases/latest):
 
 - **Debian / Ubuntu / Mint**: `sudo apt install ./feathertex_*.deb`
-- **Arch Linux**: `cd packaging/arch && makepkg -si` *(pacchetti consigliati: `texlive-basic`, `texlive-latexrecommended`, `texlive-bibtexextra`, `biber`, `poppler-glib`, `cairo`, `hunspell`)*
-- **Windows**: estrai `feathertex-*-windows-x86_64.zip` e avvia `feathertex.exe` *(richiede **MiKTeX** o **TeX Live** e **Poppler** nel `PATH`; al primo avvio, se compare SmartScreen clicca **Ulteriori informazioni → Esegui comunque**).*
+- **Arch Linux**: `cd packaging/arch && makepkg -si` *(recommended packages: `texlive-basic`, `texlive-latexrecommended`, `texlive-bibtexextra`, `biber`, `poppler-glib`, `cairo`, `hunspell`)*
+- **Windows**: Extract `feathertex-*-windows-x86_64.zip` and run `feathertex.exe` *(requires **MiKTeX** or **TeX Live** and **Poppler** on `PATH`; if SmartScreen prompts on first launch, click **More info → Run anyway**).*
 
-**Compilazione da sorgente**
+**Build from Source**
 ```bash
 cargo build --release --locked
 ```
-L'eseguibile viene generato in `target/release/feathertex`. Per provare subito l'editor è incluso un progetto di esempio in `demo/main.tex`.
+The compiled binary is placed at `target/release/feathertex`. A ready-to-compile multi-file sample project is included in `demo/main.tex`.
 
 ---
 
-## Scorciatoie principali
+## Keyboard Shortcuts
 
-| Scorciatoia | Azione |
+| Shortcut | Action |
 | :--- | :--- |
-| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | Nuovo / Apri / Salva file |
-| `Ctrl+B` | Compila progetto |
-| `Ctrl+F` / `Ctrl+H` / `Ctrl+G` | Trova / Sostituisci / Vai alla riga |
-| `Ctrl+/` · `Tab` / `Shift+Tab` | Commenta / Indenta blocco |
-| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom font editor |
-| `Ctrl+Tab` / `Ctrl+W` | Cambia / Chiudi scheda |
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New / Open / Save file |
+| `Ctrl+B` | Compile project |
+| `Ctrl+F` / `Ctrl+H` / `Ctrl+G` | Find / Replace / Go to line |
+| `Ctrl+/` · `Tab` / `Shift+Tab` | Toggle comment / Indent block |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom editor font |
+| `Ctrl+Tab` / `Ctrl+W` | Switch / Close tab |
 
 ---
 
-## Licenza e Autore
+## License & Author
 
-Sviluppato da **[framrt](https://github.com/framrt)** · Rilasciato sotto licenza **GPL-3.0-or-later** ([LICENSE](LICENSE)).
+Created by **[framrt](https://github.com/framrt)** · Licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)).
