@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.10"
+  #define MyAppVersion "0.1.11"
 #endif
 #ifndef MyOutputBaseFilename
   #define MyOutputBaseFilename "feathertex-windows-x86_64-setup"

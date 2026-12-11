@@ -1,12 +1,12 @@
 param(
-    [string]$Version = "0.1.10"
+    [string]$Version = "0.1.11"
 )
 
 $ErrorActionPreference = "Stop"
 $RootDir = (Resolve-Path "$PSScriptRoot\..\..").Path
 $CleanVersion = $Version.TrimStart('v', 'V')
 if ([string]::IsNullOrWhiteSpace($CleanVersion)) {
-    $CleanVersion = "0.1.10"
+    $CleanVersion = "0.1.11"
 }
 $TempCertPath = $null
 $SignToolPath = $null

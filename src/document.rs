@@ -49,6 +49,7 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub content: text_editor::Content,
     pub is_dirty: bool,
+    pub tab_size: usize,
     pub highlight_revision: u64,
     cached_max_line_cols: usize,
     cached_packages: HashSet<String>,
@@ -66,6 +67,7 @@ impl Default for Document {
             path: None,
             content,
             is_dirty: false,
+            tab_size: 4,
             highlight_revision: 0,
             cached_max_line_cols: 0,
             cached_packages: HashSet::new(),
@@ -191,7 +193,7 @@ impl Document {
         let mut user_cmds = HashSet::new();
 
         for line in self.content.lines() {
-            let cols = visual_line_width(&line);
+            let cols = visual_line_width(&line, self.tab_size);
             if cols > max_cols {
                 max_cols = cols;
             }
@@ -207,6 +209,14 @@ impl Document {
         self.cached_user_commands = Arc::new(user_cmds);
     }
 
+    pub fn set_tab_size(&mut self, size: usize) {
+        let clamped = size.clamp(2, 8);
+        if self.tab_size != clamped {
+            self.tab_size = clamped;
+            self.rebuild_caches();
+        }
+    }
+
     /// Fast O(1) cache update for single-line edits; falls back to full rebuild only
     /// when structure changes (Enter, Paste, Backspace/Delete, or `\usepackage` / macro definition lines).
     fn refresh_cache_after_edit(&mut self, prev_line_count: usize, edited_line: usize) {
@@ -218,7 +228,7 @@ impl Document {
 
         let (cols, touches_meta) = match self.content.line(edited_line) {
             Some(line) => (
-                visual_line_width(&line),
+                visual_line_width(&line, self.tab_size),
                 line.contains("\\usepackage")
                     || line.contains("command")
                     || line.contains("\\Declare")
@@ -252,11 +262,12 @@ impl Document {
         let (edited_line, _) = self.content.cursor_position();
         let is_paste = matches!(action, text_editor::Action::Edit(text_editor::Edit::Paste(_)));
 
-        // Convert literal Tab key presses into 4 spaces consistently across the editor.
+        // Convert literal Tab key presses into configured spaces consistently across the editor.
         if matches!(action, text_editor::Action::Edit(text_editor::Edit::Insert('\t'))) {
+            let spaces = " ".repeat(self.tab_size.clamp(2, 8));
             self.content
                 .perform(text_editor::Action::Edit(text_editor::Edit::Paste(
-                    Arc::new("    ".to_string()),
+                    Arc::new(spaces),
                 )));
             self.highlight_revision = self.highlight_revision.wrapping_add(1);
             self.refresh_cache_after_edit(prev_lines, edited_line);
@@ -1037,6 +1048,9 @@ impl Document {
         let mut single_col_delta: isize = 0;
         let mut changed = 0usize;
 
+        let tab_w = self.tab_size.clamp(2, 8);
+        let indent_pad = " ".repeat(tab_w);
+
         for (idx, line) in lines.iter_mut().enumerate().take(end_l + 1).skip(start_l) {
             if unindent {
                 if line.starts_with('\t') {
@@ -1046,7 +1060,7 @@ impl Document {
                         single_col_delta = -1;
                     }
                 } else {
-                    let spaces = line.bytes().take(4).take_while(|&b| b == b' ').count();
+                    let spaces = line.bytes().take(tab_w).take_while(|&b| b == b' ').count();
                     if spaces > 0 {
                         line.replace_range(0..spaces, "");
                         changed += 1;
@@ -1056,10 +1070,10 @@ impl Document {
                     }
                 }
             } else if !line.is_empty() || start_l == end_l {
-                line.insert_str(0, "    ");
+                line.insert_str(0, &indent_pad);
                 changed += 1;
                 if idx == orig_line {
-                    single_col_delta = 4;
+                    single_col_delta = tab_w as isize;
                 }
             }
         }
@@ -1080,6 +1094,7 @@ impl Document {
             self.move_cursor_to(orig_line, new_col);
         }
         self.is_dirty = true;
+        self.highlight_revision = self.highlight_revision.wrapping_add(1);
         self.rebuild_caches();
         changed
     }
@@ -1157,7 +1172,7 @@ impl Document {
     pub fn cursor_visual_col(&self) -> usize {
         let (line_idx, col) = self.content.cursor_position();
         let (before, _) = self.split_line_at_cursor(line_idx, col);
-        visual_line_width(&before)
+        visual_line_width(&before, self.tab_size)
     }
 
     pub fn file_name(&self) -> String {
@@ -1190,12 +1205,13 @@ impl Document {
     }
 }
 
-/// Visual column count using 4-column tab stops.
-fn visual_line_width(s: &str) -> usize {
+/// Visual column count using configurable tab stops.
+fn visual_line_width(s: &str, tab_size: usize) -> usize {
+    let tw = tab_size.clamp(2, 8);
     let mut cols = 0usize;
     for ch in s.chars() {
         if ch == '\t' {
-            cols += 4 - (cols % 4);
+            cols += tw - (cols % tw);
         } else {
             cols += 1;
         }
@@ -1625,6 +1641,7 @@ mod tests {
             path: None,
             content: text_editor::Content::with_text(text),
             is_dirty: false,
+            tab_size: 4,
             highlight_revision: 0,
             cached_max_line_cols: 0,
             cached_packages: HashSet::new(),
@@ -1829,5 +1846,24 @@ mod tests {
         doc2.complete_prefix(4, "\\emph{}", true);
         doc2.insert_snippet("mondo");
         assert_eq!(doc2.text().trim_end_matches('\n'), "\\emph{mondo}");
+    }
+
+    #[test]
+    fn configurable_tab_size_inserts_and_indents_exact_spaces() {
+        let mut doc = doc_with("alpha\nbeta");
+        doc.set_tab_size(2);
+        doc.move_cursor_to(0, 0);
+        doc.apply_action(
+            text_editor::Action::Edit(text_editor::Edit::Insert('\t')),
+            true,
+        );
+        assert_eq!(doc.text().lines().next(), Some("  alpha"));
+
+        doc.set_tab_size(6);
+        doc.select_lines_inclusive(1, 1);
+        doc.indent_lines(false);
+        assert_eq!(doc.text().lines().nth(1), Some("      beta"));
+        doc.indent_lines(true);
+        assert_eq!(doc.text().lines().nth(1), Some("beta"));
     }
 }

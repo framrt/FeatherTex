@@ -10,7 +10,7 @@ use crate::syntax::{LatexHighlightSettings, LatexHighlighter, Token};
 use crate::theme;
 use crate::{App, LogTab, Message, PdfContextMenu, PdfMagnifierHover, Screen};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::renderer::{self, Renderer as _};
+use iced::advanced::renderer::{self, Quad, Renderer as _};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{Clipboard, Shell};
 use iced::event::{self, Event};
@@ -20,7 +20,9 @@ use iced::widget::{
     button, column, container, horizontal_rule, horizontal_space, image, mouse_area, row,
     scrollable, stack, text, text_editor, text_input, vertical_rule, Column, Row, Space,
 };
-use iced::{keyboard, Alignment, Element, Length, Padding, Point, Rectangle, Size, Theme};
+use iced::{
+    keyboard, Alignment, Background, Color, Element, Length, Padding, Point, Rectangle, Size, Theme,
+};
 
 pub const EDITOR_PADDING: f32 = 16.0;
 const EDITOR_BOTTOM_BREATHING: f32 = 180.0;
@@ -30,12 +32,12 @@ pub const PDF_PAGE_SPACING: f32 = 18.0;
 pub const PDF_CARD_PADDING: f32 = 4.0;
 const GUTTER_BUFFER_LINES: usize = 4;
 
-pub fn editor_line_height(font_size: f32) -> f32 {
-    (font_size * 1.5).round()
+pub fn editor_line_height_scaled(font_size: f32, scale: f32) -> f32 {
+    (font_size * scale.clamp(1.15, 2.0)).round().max(14.0)
 }
 
-pub fn editor_char_width(font_size: f32) -> f32 {
-    font_size * MONO_CHAR_ADVANCE
+pub fn editor_char_width_scaled(font_size: f32, scale: f32) -> f32 {
+    font_size * MONO_CHAR_ADVANCE * scale.clamp(0.80, 1.30)
 }
 
 pub fn symbols_panel_width(window_width: f32) -> f32 {
@@ -51,7 +53,13 @@ pub fn pdf_panel_padding(window_width: f32) -> f32 {
 }
 
 pub fn editor_pane_width(app: &App) -> f32 {
-    let left_w = if app.show_symbols || app.show_match || app.show_outline || app.show_assets {
+    let left_w = if app.show_symbols
+        || app.show_match
+        || app.show_outline
+        || app.show_assets
+        || app.show_options
+        || app.show_file_panel
+    {
         symbols_panel_width(app.window_size.width) + 1.0
     } else {
         0.0
@@ -67,7 +75,13 @@ pub fn editor_pane_width(app: &App) -> f32 {
 }
 
 pub fn pdf_panel_width(app: &App) -> f32 {
-    let left_w = if app.show_symbols || app.show_match || app.show_outline || app.show_assets {
+    let left_w = if app.show_symbols
+        || app.show_match
+        || app.show_outline
+        || app.show_assets
+        || app.show_options
+        || app.show_file_panel
+    {
         symbols_panel_width(app.window_size.width) + 1.0
     } else {
         0.0
@@ -114,12 +128,25 @@ pub fn editor_code_viewport_width(app: &App) -> f32 {
     (editor_pane_width(app) - gutter_w - 11.0).max(120.0)
 }
 
-pub fn editor_needed_text_width(max_chars: usize, font_size: f32) -> f32 {
-    ((max_chars as f32) * editor_char_width(font_size) + EDITOR_PADDING + 72.0).ceil()
+pub fn editor_needed_text_width_scaled(
+    max_chars: usize,
+    font_size: f32,
+    char_width_scale: f32,
+) -> f32 {
+    ((max_chars as f32) * editor_char_width_scaled(font_size, char_width_scale)
+        + EDITOR_PADDING
+        + 72.0)
+        .ceil()
 }
 
-pub fn editor_total_content_height(line_count: usize, font_size: f32) -> f32 {
-    EDITOR_PADDING + (line_count as f32) * editor_line_height(font_size) + EDITOR_BOTTOM_BREATHING
+pub fn editor_total_content_height_scaled(
+    line_count: usize,
+    font_size: f32,
+    line_height_scale: f32,
+) -> f32 {
+    EDITOR_PADDING
+        + (line_count as f32) * editor_line_height_scaled(font_size, line_height_scale)
+        + EDITOR_BOTTOM_BREATHING
 }
 
 fn close_panel_button(on_press: Message) -> Element<'static, Message> {
@@ -587,46 +614,25 @@ fn view_editor(app: &App) -> Element<'_, Message> {
 
     let update_pill = view_update_pill(app);
 
-    let theme_btn_label = if app.dark_mode { "Light" } else { "Dark" };
-
     let log_btn_label = if tab.lint_warnings.is_empty() {
         "Log".to_string()
     } else {
         format!("Log ({})", tab.lint_warnings.len())
     };
 
-    let mut top_row = row![brand_btn, update_pill, horizontal_space()]
+    let file_btn = button(text("File").size(13))
+        .padding(bar_btn_pad)
+        .style(theme::toggle_toolbar_button(app.show_file_panel))
+        .on_press(Message::ToggleFilePanel);
+
+    let options_btn = button(text("Options").size(13))
+        .padding(bar_btn_pad)
+        .style(theme::toggle_toolbar_button(app.show_options))
+        .on_press(Message::ToggleOptions);
+
+    let top_row = row![brand_btn, file_btn, options_btn, update_pill, horizontal_space()]
         .spacing(bar_spacing)
-        .align_y(Alignment::Center);
-
-    if app.window_size.width >= 940.0 {
-        top_row = top_row
-            .push(
-                button(text("New").size(13))
-                    .padding(bar_btn_pad)
-                    .style(theme::ghost_button)
-                    .on_press(Message::New),
-            )
-            .push(
-                button(text("Open").size(13))
-                    .padding(bar_btn_pad)
-                    .style(theme::ghost_button)
-                    .on_press(Message::Open),
-            )
-            .push(
-                button(text("Save").size(13))
-                    .padding(bar_btn_pad)
-                    .style(theme::ghost_button)
-                    .on_press(Message::Save),
-            )
-            .push(
-                container(vertical_rule(1).style(theme::subtle_rule))
-                    .height(Length::Fixed(18.0))
-                    .padding([0, 4]),
-            );
-    }
-
-    top_row = top_row
+        .align_y(Alignment::Center)
         .push(
             button(text("Outline").size(13))
                 .padding(bar_btn_pad)
@@ -672,12 +678,6 @@ fn view_editor(app: &App) -> Element<'_, Message> {
                 .padding(bar_btn_pad)
                 .style(theme::toggle_toolbar_button(app.show_log))
                 .on_press(Message::ToggleLog),
-        )
-        .push(
-            button(text(theme_btn_label).size(12))
-                .padding(bar_btn_pad)
-                .style(theme::ghost_button)
-                .on_press(Message::ToggleTheme),
         )
         .push(
             button(
@@ -736,6 +736,14 @@ fn view_editor(app: &App) -> Element<'_, Message> {
     } else if app.show_symbols {
         workspace = workspace
             .push(view_symbol_palette(app))
+            .push(vertical_rule(1).style(theme::hairline_rule));
+    } else if app.show_options {
+        workspace = workspace
+            .push(view_options_panel(app))
+            .push(vertical_rule(1).style(theme::hairline_rule));
+    } else if app.show_file_panel {
+        workspace = workspace
+            .push(view_file_panel(app))
             .push(vertical_rule(1).style(theme::hairline_rule));
     }
 
@@ -1637,7 +1645,8 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
     let tab = app.tab();
     let has_suggestions = !app.suggestions.is_empty();
     let font_size = app.effective_editor_font_size();
-    let line_height = editor_line_height(font_size);
+    let line_height = editor_line_height_scaled(font_size, app.line_height_scale);
+    let char_w = editor_char_width_scaled(font_size, app.char_width_scale);
     let line_count = tab.doc.line_count();
     let (cursor_line, _) = tab.doc.content.cursor_position();
     let gutter_w = gutter_width(line_count, font_size);
@@ -1648,7 +1657,8 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
         editor_code_viewport_width(app)
     };
     let max_chars = tab.doc.max_line_chars();
-    let needed_text_w = editor_needed_text_width(max_chars, font_size);
+    let needed_text_w =
+        editor_needed_text_width_scaled(max_chars, font_size, app.char_width_scale);
     let needs_horizontal_scroll = needed_text_w > available_text_w;
 
     // Virtualize fixed left line numbers: only materialize rows visible in viewport,
@@ -1953,9 +1963,49 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
         container(Space::new(0, 0)).into()
     };
 
+    let tab_guides_layer: Element<'_, Message> = if app.show_tab_guides {
+        let mut vis_tabs = Vec::with_capacity(last_visible.saturating_sub(first_visible));
+        for idx in first_visible..last_visible {
+            if let Some(line_txt) = tab.doc.content.line(idx) {
+                let count = count_leading_tabs(&line_txt, app.tab_size);
+                if count > 0 {
+                    vis_tabs.push((idx, count));
+                }
+            }
+        }
+        TabGuidesOverlay {
+            lines: vis_tabs,
+            tab_size: app.tab_size,
+            line_height,
+            char_w,
+            scroll_offset: tab.editor_scroll_offset,
+            cursor_line,
+            guide_color: Color {
+                a: 0.25,
+                ..pal.text_faint
+            },
+            mark_color: Color {
+                a: 0.32,
+                ..pal.text_faint
+            },
+            active_guide_color: Color {
+                a: 0.48,
+                ..pal.accent
+            },
+            active_mark_color: Color {
+                a: 0.58,
+                ..pal.accent
+            },
+        }
+        .into()
+    } else {
+        container(Space::new(0, 0)).into()
+    };
+
     let editor_code_area = container(stack![
         container(Space::new(Length::Fill, Length::Fill)).style(theme::app_background),
         highlight_layer,
+        tab_guides_layer,
         EditorDragScrollArea::new(editor_scroll.into(), app.editor_dragging),
     ])
     .width(Length::Fill)
@@ -3293,7 +3343,7 @@ fn view_suggestion_popup(
         .as_ref()
         .map_or(0, |p| p.chars().count());
     let start_col = visual_col.saturating_sub(prefix_len);
-    let char_width = editor_char_width(font_size);
+    let char_width = editor_char_width_scaled(font_size, app.char_width_scale);
 
     let raw_top =
         EDITOR_PADDING + ((line + 1) as f32) * line_height + 4.0 - tab.editor_scroll_offset.y;
@@ -4066,6 +4116,658 @@ fn view_assets_panel(app: &App) -> Element<'_, Message> {
     .into()
 }
 
+pub fn count_leading_tabs(line: &str, tab_size: usize) -> usize {
+    let tw = tab_size.clamp(2, 8);
+    let mut spaces = 0usize;
+    let mut tabs = 0usize;
+    for ch in line.chars() {
+        match ch {
+            '\t' => {
+                tabs += 1;
+                spaces = 0;
+            }
+            ' ' => {
+                spaces += 1;
+                if spaces >= tw {
+                    tabs += 1;
+                    spaces = 0;
+                }
+            }
+            _ => break,
+        }
+    }
+    tabs
+}
+
+struct TabGuidesOverlay {
+    lines: Vec<(usize, usize)>,
+    tab_size: usize,
+    line_height: f32,
+    char_w: f32,
+    scroll_offset: scrollable::AbsoluteOffset,
+    cursor_line: usize,
+    guide_color: Color,
+    mark_color: Color,
+    active_guide_color: Color,
+    active_mark_color: Color,
+}
+
+impl Widget<Message, Theme, iced::Renderer> for TabGuidesOverlay {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &self,
+        _tree: &mut Tree,
+        _renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut iced::Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if self.lines.is_empty() {
+            return;
+        }
+        let bounds = layout.bounds();
+        let Some(clipped) = viewport.intersection(&bounds) else {
+            return;
+        };
+        let slot_w = (self.tab_size as f32) * self.char_w;
+        if slot_w < 4.0 {
+            return;
+        }
+
+        renderer.with_layer(clipped, |renderer| {
+            let max_x = bounds.x + bounds.width;
+            let max_y = bounds.y + bounds.height;
+
+            for &(line_idx, tab_count) in &self.lines {
+                let raw_top =
+                    bounds.y + EDITOR_PADDING + (line_idx as f32) * self.line_height - self.scroll_offset.y;
+                let raw_bot = raw_top + self.line_height;
+                if raw_bot <= bounds.y || raw_top >= max_y {
+                    continue;
+                }
+                let y_top = raw_top.max(bounds.y);
+                let y_bot = raw_bot.min(max_y);
+                let h = (y_bot - y_top).max(0.0);
+                if h <= 0.0 {
+                    continue;
+                }
+
+                let is_cur = line_idx == self.cursor_line;
+                let g_color = if is_cur {
+                    self.active_guide_color
+                } else {
+                    self.guide_color
+                };
+                let m_color = if is_cur {
+                    self.active_mark_color
+                } else {
+                    self.mark_color
+                };
+                let cy = (raw_top + self.line_height * 0.5).round();
+                let show_mark = cy >= bounds.y + 2.0 && cy <= max_y - 2.0;
+
+                for k in 0..tab_count {
+                    let x = bounds.x + EDITOR_PADDING + (k as f32) * slot_w - self.scroll_offset.x;
+                    if x >= max_x {
+                        break;
+                    }
+                    let gx = x.round();
+                    if gx >= bounds.x && gx + 1.0 <= max_x {
+                        renderer.fill_quad(
+                            Quad {
+                                bounds: Rectangle::new(Point::new(gx, y_top), Size::new(1.0, h)),
+                                ..Quad::default()
+                            },
+                            Background::Color(g_color),
+                        );
+                    }
+
+                    if show_mark && slot_w >= 8.0 {
+                        let bar_start = (x + 3.0).max(bounds.x);
+                        let bar_end = (x + slot_w - 3.0).min(max_x);
+                        if bar_end > bar_start + 2.0 {
+                            renderer.fill_quad(
+                                Quad {
+                                    bounds: Rectangle::new(
+                                        Point::new(bar_start, cy),
+                                        Size::new(bar_end - bar_start, 1.0),
+                                    ),
+                                    ..Quad::default()
+                                },
+                                Background::Color(m_color),
+                            );
+                            let tip_x = (x + slot_w - 4.0).round();
+                            if tip_x >= bounds.x && tip_x + 2.0 <= max_x {
+                                renderer.fill_quad(
+                                    Quad {
+                                        bounds: Rectangle::new(
+                                            Point::new(tip_x, cy - 1.0),
+                                            Size::new(2.0, 3.0),
+                                        ),
+                                        ..Quad::default()
+                                    },
+                                    Background::Color(m_color),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+impl<'a> From<TabGuidesOverlay> for Element<'a, Message> {
+    fn from(overlay: TabGuidesOverlay) -> Self {
+        Element::new(overlay)
+    }
+}
+
+fn view_file_panel(app: &App) -> Element<'_, Message> {
+    let pal = theme::palette_for(app.dark_mode);
+
+    let action_row = |label: &'static str, shortcut: &'static str, msg: Message| {
+        button(
+            row![
+                text(label).size(12).color(pal.text_primary),
+                horizontal_space(),
+                text(shortcut)
+                    .font(theme::mono_font())
+                    .size(10)
+                    .color(pal.text_faint),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([6, 8])
+        .width(Length::Fill)
+        .style(theme::context_menu_item)
+        .on_press(msg)
+    };
+
+    let mut doc_col = column![
+        text("DOCUMENT")
+            .font(theme::ui_font_semibold())
+            .size(10)
+            .color(pal.text_faint),
+        action_row("New", "Ctrl+N", Message::New),
+        action_row("Open...", "Ctrl+O", Message::Open),
+        action_row("Save", "Ctrl+S", Message::Save),
+        action_row("Save As...", "Ctrl+Shift+S", Message::SaveAs),
+    ]
+    .spacing(3);
+
+    if app.tab().last_pdf.is_some() {
+        doc_col = doc_col.push(action_row("Save PDF...", "", Message::SavePdfAs));
+    }
+    doc_col = doc_col.push(action_row("Close tab", "Ctrl+W", Message::CloseActiveTab));
+
+    let doc_card = container(doc_col)
+        .padding(10)
+        .width(Length::Fill)
+        .style(theme::log_inset);
+
+    let mut open_col = column![
+        text("OPEN FILES")
+            .font(theme::ui_font_semibold())
+            .size(10)
+            .color(pal.text_faint),
+    ]
+    .spacing(3);
+
+    for (idx, t) in app.tabs.iter().enumerate() {
+        let is_active = idx == app.active_tab;
+        let marker = if is_active { "✓" } else { "•" };
+        let marker_color = if is_active {
+            pal.accent
+        } else {
+            pal.text_faint
+        };
+        let mut r = row![
+            text(marker)
+                .font(theme::math_symbol_font())
+                .shaping(Shaping::Advanced)
+                .size(11)
+                .color(marker_color),
+            text(t.doc.file_name())
+                .font(if is_active {
+                    theme::ui_font_semibold()
+                } else {
+                    theme::ui_font()
+                })
+                .size(12)
+                .color(pal.text_primary),
+            horizontal_space(),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+
+        if t.doc.is_dirty {
+            r = r.push(text("modified").size(10).color(pal.accent));
+        }
+
+        open_col = open_col.push(
+            button(r)
+                .padding([5, 8])
+                .width(Length::Fill)
+                .style(theme::context_menu_item)
+                .on_press(Message::SelectTab(idx)),
+        );
+    }
+
+    let open_card = container(open_col)
+        .padding(10)
+        .width(Length::Fill)
+        .style(theme::log_inset);
+
+    let mut list = Column::new()
+        .spacing(10)
+        .padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 10.0,
+            left: 0.0,
+        })
+        .push(doc_card)
+        .push(open_card);
+
+    if !app.recent_files.is_empty() {
+        let mut recent_col = column![
+            row![
+                text("RECENT FILES")
+                    .font(theme::ui_font_semibold())
+                    .size(10)
+                    .color(pal.text_faint),
+                horizontal_space(),
+                button(text("Clear").size(10).color(pal.text_muted))
+                    .padding([1, 5])
+                    .style(theme::ghost_button)
+                    .on_press(Message::ClearRecent),
+            ]
+            .align_y(Alignment::Center),
+        ]
+        .spacing(3);
+
+        for path in &app.recent_files {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("document.tex")
+                .to_string();
+            recent_col = recent_col.push(
+                button(
+                    row![
+                        text(name).size(12).color(pal.text_primary),
+                        horizontal_space(),
+                        text("↗")
+                            .font(theme::math_symbol_font())
+                            .shaping(Shaping::Advanced)
+                            .size(11)
+                            .color(pal.text_faint),
+                    ]
+                    .align_y(Alignment::Center),
+                )
+                .padding([5, 8])
+                .width(Length::Fill)
+                .style(theme::context_menu_item)
+                .on_press(Message::OpenRecent(path.clone())),
+            );
+        }
+
+        list = list.push(
+            container(recent_col)
+                .padding(10)
+                .width(Length::Fill)
+                .style(theme::log_inset),
+        );
+    }
+
+    container(
+        column![
+            row![
+                text("File")
+                    .font(theme::ui_font_semibold())
+                    .size(13)
+                    .color(pal.text_primary),
+                horizontal_space(),
+                close_panel_button(Message::ToggleFilePanel),
+            ]
+            .align_y(Alignment::Center),
+            horizontal_rule(1).style(theme::subtle_rule),
+            scrollable(list)
+                .direction(scrollable::Direction::Vertical(thin_scrollbar()))
+                .style(theme::custom_scrollable)
+                .height(Length::Fill),
+        ]
+        .spacing(10)
+        .padding(12),
+    )
+    .width(Length::Fixed(symbols_panel_width(app.window_size.width)))
+    .height(Length::Fill)
+    .clip(true)
+    .style(theme::side_panel)
+    .into()
+}
+
+fn view_options_panel(app: &App) -> Element<'_, Message> {
+    let pal = theme::palette_for(app.dark_mode);
+
+    let tab_chip = |size_val: usize| -> Element<'_, Message> {
+        let active = app.tab_size == size_val;
+        button(text(format!("{size_val}")).font(theme::mono_font()).size(11))
+            .padding([4, 8])
+            .width(Length::Fill)
+            .style(theme::tab_button(active))
+            .on_press(Message::SetTabSize(size_val))
+            .into()
+    };
+
+    let appearance_card = container(
+        column![
+            text("APPEARANCE")
+                .font(theme::ui_font_semibold())
+                .size(10)
+                .color(pal.text_faint),
+            row![
+                text("Theme").size(12).color(pal.text_muted),
+                horizontal_space(),
+                button(text("Light").size(11))
+                    .padding([4, 10])
+                    .style(theme::tab_button(!app.dark_mode))
+                    .on_press(Message::SetTheme(false)),
+                button(text("Dark").size(11))
+                    .padding([4, 10])
+                    .style(theme::tab_button(app.dark_mode))
+                    .on_press(Message::SetTheme(true)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(7),
+    )
+    .padding(10)
+    .width(Length::Fill)
+    .style(theme::log_inset);
+
+    let tab_card = container(
+        column![
+            text("INDENTATION & TABS")
+                .font(theme::ui_font_semibold())
+                .size(10)
+                .color(pal.text_faint),
+            text("Tab size (spaces)")
+                .size(11)
+                .color(pal.text_muted),
+            row![tab_chip(2), tab_chip(4), tab_chip(6), tab_chip(8)].spacing(4),
+            row![
+                column![
+                    text("Show tab guides")
+                        .size(12)
+                        .color(pal.text_primary),
+                    text("Draws a vertical guide & mark for each tab level")
+                        .size(10)
+                        .color(pal.text_faint),
+                ]
+                .spacing(1)
+                .width(Length::Fill),
+                button(text(if app.show_tab_guides { "ON" } else { "OFF" }).size(11))
+                    .padding([4, 10])
+                    .style(theme::toggle_toolbar_button(app.show_tab_guides))
+                    .on_press(Message::ToggleTabGuides),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(7),
+    )
+    .padding(10)
+    .width(Length::Fill)
+    .style(theme::log_inset);
+
+    let zoom_pct = (app.pdf_zoom * 100.0).round() as i32;
+    let char_w_pct = (app.char_width_scale * 100.0).round() as i32;
+
+    let typography_card = container(
+        column![
+            text("EDITOR TYPOGRAPHY & ZOOM")
+                .font(theme::ui_font_semibold())
+                .size(10)
+                .color(pal.text_faint),
+            row![
+                text("Font size").size(12).color(pal.text_muted),
+                horizontal_space(),
+                button(text("-").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetEditorFontSize(app.editor_font_size - 1.0)),
+                button(
+                    text(format!("{}px", app.editor_font_size.round() as i32))
+                        .font(theme::mono_font())
+                        .size(11),
+                )
+                .padding([2, 6])
+                .style(theme::ghost_button)
+                .on_press(Message::SetEditorFontSize(16.0)),
+                button(text("+").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetEditorFontSize(app.editor_font_size + 1.0)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+            row![
+                text("Line height").size(12).color(pal.text_muted),
+                horizontal_space(),
+                button(text("-").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetLineHeightScale(app.line_height_scale - 0.05)),
+                button(
+                    text(format!("{:.2}×", app.line_height_scale))
+                        .font(theme::mono_font())
+                        .size(11),
+                )
+                .padding([2, 6])
+                .style(theme::ghost_button)
+                .on_press(Message::SetLineHeightScale(1.5)),
+                button(text("+").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetLineHeightScale(app.line_height_scale + 0.05)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+            row![
+                text("Character width").size(12).color(pal.text_muted),
+                horizontal_space(),
+                button(text("-").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetCharWidthScale(app.char_width_scale - 0.02)),
+                button(
+                    text(format!("{char_w_pct}%"))
+                        .font(theme::mono_font())
+                        .size(11),
+                )
+                .padding([2, 6])
+                .style(theme::ghost_button)
+                .on_press(Message::SetCharWidthScale(1.0)),
+                button(text("+").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::SetCharWidthScale(app.char_width_scale + 0.02)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+            row![
+                text("PDF zoom").size(12).color(pal.text_muted),
+                horizontal_space(),
+                button(text("-").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::ZoomOutPdf),
+                button(
+                    text(format!("{zoom_pct}%"))
+                        .font(theme::mono_font())
+                        .size(11),
+                )
+                .padding([2, 6])
+                .style(theme::ghost_button)
+                .on_press(Message::ResetZoomPdf),
+                button(text("+").font(theme::mono_font_bold()).size(12))
+                    .padding([2, 8])
+                    .style(theme::symbol_button)
+                    .on_press(Message::ZoomInPdf),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(7),
+    )
+    .padding(10)
+    .width(Length::Fill)
+    .style(theme::log_inset);
+
+    let spell_chip = |label: &'static str, code: &'static str| -> Element<'_, Message> {
+        let active = app.spell_lang == code;
+        button(text(label).font(theme::ui_font_semibold()).size(11))
+            .padding([3, 8])
+            .style(theme::tab_button(active))
+            .on_press(Message::SetSpellLang(code.to_string()))
+            .into()
+    };
+
+    let workflow_card = container(
+        column![
+            text("EDITING & WORKFLOW")
+                .font(theme::ui_font_semibold())
+                .size(10)
+                .color(pal.text_faint),
+            row![
+                text("Auto-close brackets & $")
+                    .size(12)
+                    .color(pal.text_muted),
+                horizontal_space(),
+                button(text(if app.auto_close { "ON" } else { "OFF" }).size(11))
+                    .padding([3, 10])
+                    .style(theme::toggle_toolbar_button(app.auto_close))
+                    .on_press(Message::ToggleAutoClose),
+            ]
+            .align_y(Alignment::Center),
+            row![
+                text("Live background compile")
+                    .size(12)
+                    .color(pal.text_muted),
+                horizontal_space(),
+                button(text(if app.live_compile { "ON" } else { "OFF" }).size(11))
+                    .padding([3, 10])
+                    .style(theme::toggle_toolbar_button(app.live_compile))
+                    .on_press(Message::ToggleLiveCompile),
+            ]
+            .align_y(Alignment::Center),
+            row![
+                text("PDF magnifier loupe")
+                    .size(12)
+                    .color(pal.text_muted),
+                horizontal_space(),
+                button(
+                    text(if app.pdf_magnifier_enabled {
+                        "ON"
+                    } else {
+                        "OFF"
+                    })
+                    .size(11),
+                )
+                .padding([3, 10])
+                .style(theme::toggle_toolbar_button(app.pdf_magnifier_enabled))
+                .on_press(Message::TogglePdfMagnifier),
+            ]
+            .align_y(Alignment::Center),
+            row![
+                text("Spellcheck").size(12).color(pal.text_muted),
+                horizontal_space(),
+                spell_chip("EN", "en_US"),
+                spell_chip("IT", "it_IT"),
+                spell_chip("EN+IT", "en_US,it_IT"),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8),
+    )
+    .padding(10)
+    .width(Length::Fill)
+    .style(theme::log_inset);
+
+    let list = Column::new()
+        .spacing(10)
+        .padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 10.0,
+            left: 0.0,
+        })
+        .push(appearance_card)
+        .push(tab_card)
+        .push(typography_card)
+        .push(workflow_card)
+        .push(
+            button(
+                text("Reset options to defaults")
+                    .font(theme::ui_font_semibold())
+                    .size(12),
+            )
+            .padding([6, 10])
+            .width(Length::Fill)
+            .style(theme::symbol_button)
+            .on_press(Message::ResetOptions),
+        );
+
+    container(
+        column![
+            row![
+                text("Options")
+                    .font(theme::ui_font_semibold())
+                    .size(13)
+                    .color(pal.text_primary),
+                horizontal_space(),
+                text("Ctrl+,")
+                    .font(theme::mono_font())
+                    .size(10)
+                    .color(pal.text_faint),
+                close_panel_button(Message::ToggleOptions),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            horizontal_rule(1).style(theme::subtle_rule),
+            scrollable(list)
+                .direction(scrollable::Direction::Vertical(thin_scrollbar()))
+                .style(theme::custom_scrollable)
+                .height(Length::Fill),
+        ]
+        .spacing(10)
+        .padding(12),
+    )
+    .width(Length::Fixed(symbols_panel_width(app.window_size.width)))
+    .height(Length::Fill)
+    .clip(true)
+    .style(theme::side_panel)
+    .into()
+}
+
 fn view_log_panel(app: &App) -> Element<'_, Message> {
     let pal = theme::palette_for(app.dark_mode);
     let tab = app.tab();
@@ -4601,4 +5303,20 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
     .clip(true)
     .style(theme::side_panel)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::count_leading_tabs;
+
+    #[test]
+    fn counts_leading_tabs_for_spaces_and_literals() {
+        assert_eq!(count_leading_tabs("no indent", 4), 0);
+        assert_eq!(count_leading_tabs("  half", 4), 0);
+        assert_eq!(count_leading_tabs("    one", 4), 1);
+        assert_eq!(count_leading_tabs("        two", 4), 2);
+        assert_eq!(count_leading_tabs("\t\t\tthree", 4), 3);
+        assert_eq!(count_leading_tabs("    two_spaces_each", 2), 2);
+        assert_eq!(count_leading_tabs("\t    mixed", 4), 2);
+    }
 }

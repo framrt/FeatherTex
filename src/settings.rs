@@ -9,6 +9,10 @@ pub struct UserSettings {
     pub live_compile: bool,
     pub pdf_magnifier: bool,
     pub spell_lang: String,
+    pub tab_size: usize,
+    pub show_tab_guides: bool,
+    pub line_height_scale: f32,
+    pub char_width_scale: f32,
 }
 
 impl Default for UserSettings {
@@ -20,6 +24,10 @@ impl Default for UserSettings {
             live_compile: !cfg!(target_os = "windows"),
             pdf_magnifier: false,
             spell_lang: "en_US".to_string(),
+            tab_size: 4,
+            show_tab_guides: false,
+            line_height_scale: 1.5,
+            char_width_scale: 1.0,
         }
     }
 }
@@ -30,13 +38,17 @@ fn settings_path() -> Option<PathBuf> {
 
 pub fn serialize_settings(s: &UserSettings) -> String {
     format!(
-        "dark_mode={}\neditor_font_size={:.1}\nauto_close={}\nlive_compile={}\npdf_magnifier={}\nspell_lang={}\n",
+        "dark_mode={}\neditor_font_size={:.1}\nauto_close={}\nlive_compile={}\npdf_magnifier={}\nspell_lang={}\ntab_size={}\nshow_tab_guides={}\nline_height_scale={:.2}\nchar_width_scale={:.2}\n",
         s.dark_mode,
         s.editor_font_size,
         s.auto_close,
         s.live_compile,
         s.pdf_magnifier,
-        s.spell_lang
+        s.spell_lang,
+        s.tab_size.clamp(2, 8),
+        s.show_tab_guides,
+        s.line_height_scale.clamp(1.15, 2.0),
+        s.char_width_scale.clamp(0.80, 1.30),
     )
 }
 
@@ -67,6 +79,20 @@ pub fn parse_settings(raw: &str) -> UserSettings {
                 } else {
                     lang.to_string()
                 };
+            }
+        } else if let Some(v) = trimmed.strip_prefix("tab_size=") {
+            if let Ok(sz) = v.trim().parse::<usize>() {
+                out.tab_size = sz.clamp(2, 8);
+            }
+        } else if let Some(v) = trimmed.strip_prefix("show_tab_guides=") {
+            out.show_tab_guides = matches!(v.trim(), "true" | "1" | "yes");
+        } else if let Some(v) = trimmed.strip_prefix("line_height_scale=") {
+            if let Ok(scale) = v.trim().parse::<f32>() {
+                out.line_height_scale = scale.clamp(1.15, 2.0);
+            }
+        } else if let Some(v) = trimmed.strip_prefix("char_width_scale=") {
+            if let Ok(scale) = v.trim().parse::<f32>() {
+                out.char_width_scale = scale.clamp(0.80, 1.30);
             }
         }
     }
@@ -106,13 +132,22 @@ mod tests {
             live_compile: false,
             pdf_magnifier: true,
             spell_lang: "en_US".to_string(),
+            tab_size: 2,
+            show_tab_guides: true,
+            line_height_scale: 1.75,
+            char_width_scale: 1.15,
         };
         let txt = serialize_settings(&s);
         let parsed = parse_settings(&txt);
         assert_eq!(parsed, s);
 
-        let clamped = parse_settings("editor_font_size=99.0\n");
+        let clamped = parse_settings(
+            "editor_font_size=99.0\ntab_size=42\nline_height_scale=9.0\nchar_width_scale=0.1\n",
+        );
         assert_eq!(clamped.editor_font_size, 30.0);
+        assert_eq!(clamped.tab_size, 8);
+        assert_eq!(clamped.line_height_scale, 2.0);
+        assert_eq!(clamped.char_width_scale, 0.80);
     }
 }
 

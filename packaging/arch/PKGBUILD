@@ -1,6 +1,6 @@
 # Maintainer: FeatherTex Contributors
 pkgname=feathertex
-pkgver=0.1.10
+pkgver=0.1.11
 pkgrel=1
 pkgdesc="Lightweight modern LaTeX editor in Rust/Iced with Poppler+Cairo PDF preview, recipes, Outline, and quality checks"
 arch=('x86_64')

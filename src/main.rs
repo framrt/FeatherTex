@@ -276,6 +276,12 @@ pub struct App {
     pub dark_mode: bool,
     pub auto_close: bool,
     persist_settings_enabled: bool,
+    pub show_options: bool,
+    pub show_file_panel: bool,
+    pub tab_size: usize,
+    pub show_tab_guides: bool,
+    pub line_height_scale: f32,
+    pub char_width_scale: f32,
     pub palette_tab: PaletteTab,
     pub suggestions: Vec<SuggestionItem>,
     pub selected_suggestion: usize,
@@ -386,6 +392,12 @@ impl Default for App {
             dark_mode: false,
             auto_close: true,
             persist_settings_enabled: false,
+            show_options: false,
+            show_file_panel: false,
+            tab_size: 4,
+            show_tab_guides: false,
+            line_height_scale: 1.5,
+            char_width_scale: 1.0,
             palette_tab: PaletteTab::Logic,
             suggestions: Vec::new(),
             selected_suggestion: 0,
@@ -510,6 +522,15 @@ pub enum Message {
     IndentSelection,
     UnindentSelection,
     ToggleTheme,
+    SetTheme(bool),
+    ToggleOptions,
+    ToggleFilePanel,
+    SetTabSize(usize),
+    ToggleTabGuides,
+    SetEditorFontSize(f32),
+    SetLineHeightScale(f32),
+    SetCharWidthScale(f32),
+    ResetOptions,
     ToggleAutoClose,
     ToggleLiveCompile,
     LiveCompileFinished(u64, u64, u64, Result<CompileResult, String>),
@@ -673,6 +694,13 @@ impl App {
         &mut self.tabs[self.active_tab]
     }
 
+    fn make_tab(&mut self) -> TabState {
+        let id = self.alloc_tab_id();
+        let mut tab = TabState::new(id);
+        tab.doc.tab_size = self.tab_size;
+        tab
+    }
+
     fn alloc_tab_id(&mut self) -> u64 {
         let id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.wrapping_add(1);
@@ -712,6 +740,13 @@ impl App {
         app.live_compile = saved.live_compile;
         app.pdf_magnifier_enabled = saved.pdf_magnifier;
         app.spell_lang = saved.spell_lang;
+        app.tab_size = saved.tab_size;
+        app.show_tab_guides = saved.show_tab_guides;
+        app.line_height_scale = saved.line_height_scale;
+        app.char_width_scale = saved.char_width_scale;
+        for tab in &mut app.tabs {
+            tab.doc.set_tab_size(saved.tab_size);
+        }
         app.persist_settings_enabled = true;
 
         let mut cli_open_tasks = Vec::new();
@@ -751,6 +786,10 @@ impl App {
             live_compile: self.live_compile,
             pdf_magnifier: self.pdf_magnifier_enabled,
             spell_lang: self.spell_lang.clone(),
+            tab_size: self.tab_size,
+            show_tab_guides: self.show_tab_guides,
+            line_height_scale: self.line_height_scale,
+            char_width_scale: self.char_width_scale,
         });
     }
 
@@ -1482,7 +1521,8 @@ impl App {
     }
 
     fn ensure_line_visible(&mut self, line_0based: usize) -> Task<Message> {
-        let line_height = ui::editor_line_height(self.effective_editor_font_size());
+        let line_height =
+            ui::editor_line_height_scaled(self.effective_editor_font_size(), self.line_height_scale);
         let line_top = ui::EDITOR_PADDING + (line_0based as f32) * line_height;
         let line_bottom = line_top + line_height;
 
@@ -1736,8 +1776,8 @@ impl App {
 
     fn ensure_cursor_visible(&mut self) -> Task<Message> {
         let font_size = self.effective_editor_font_size();
-        let line_height = ui::editor_line_height(font_size);
-        let char_w = ui::editor_char_width(font_size);
+        let line_height = ui::editor_line_height_scaled(font_size, self.line_height_scale);
+        let char_w = ui::editor_char_width_scaled(font_size, self.char_width_scale);
 
         let tab = self.tab();
         let (cursor_line, _) = tab.doc.content.cursor_position();
@@ -1767,7 +1807,8 @@ impl App {
         let view_left = tab.editor_scroll_offset.x.max(0.0);
         let view_right = view_left + view_w;
         let max_chars = tab.doc.max_line_chars().max(visual_col);
-        let needed_w = ui::editor_needed_text_width(max_chars, font_size);
+        let needed_w =
+            ui::editor_needed_text_width_scaled(max_chars, font_size, self.char_width_scale);
         let max_scroll_x = (needed_w - view_w).max(0.0);
         let right_margin = (char_w * 4.0).max(32.0);
         let left_margin = ui::EDITOR_PADDING + (char_w * 2.0);
@@ -1831,8 +1872,15 @@ impl App {
         let font_size = self.effective_editor_font_size();
         let max_chars = self.tab().doc.max_line_chars();
         let line_count = self.tab().doc.line_count();
-        let max_scroll_x = (ui::editor_needed_text_width(max_chars, font_size) - vw).max(0.0);
-        let max_scroll_y = (ui::editor_total_content_height(line_count, font_size) - vh).max(0.0);
+        let max_scroll_x =
+            (ui::editor_needed_text_width_scaled(max_chars, font_size, self.char_width_scale) - vw)
+                .max(0.0);
+        let max_scroll_y = (ui::editor_total_content_height_scaled(
+            line_count,
+            font_size,
+            self.line_height_scale,
+        ) - vh)
+            .max(0.0);
 
         let old = self.tab().editor_scroll_offset;
         let new_x = (old.x + dx).clamp(0.0, max_scroll_x).round();
@@ -1945,6 +1993,7 @@ impl App {
                 keyboard::Key::Character("f" | "F") => Some(Message::OpenFindBar { replace: false }),
                 keyboard::Key::Character("h" | "H") => Some(Message::OpenFindBar { replace: true }),
                 keyboard::Key::Character("g" | "G") => Some(Message::OpenGotoLine),
+                keyboard::Key::Character(",") => Some(Message::ToggleOptions),
                 keyboard::Key::Named(keyboard::key::Named::Tab) => {
                     if modifiers.shift() {
                         Some(Message::PrevTab)
@@ -2047,8 +2096,8 @@ impl App {
                 self.editor_drag_local = None;
                 self.tabs.remove(index);
                 if self.tabs.is_empty() {
-                    let id = self.alloc_tab_id();
-                    self.tabs.push(TabState::new(id));
+                    let tab = self.make_tab();
+                    self.tabs.push(tab);
                     self.active_tab = 0;
                     self.cancel_live_compile();
                     self.reset_gpu_pdf_cache();
@@ -2229,6 +2278,8 @@ impl App {
                     self.show_match = false;
                     self.show_outline = false;
                     self.show_assets = false;
+                    self.show_options = false;
+                    self.show_file_panel = false;
                 }
                 self.editor_viewport_width = 0.0;
                 self.handle_pdf_width_change(old_fit, false)
@@ -2240,6 +2291,8 @@ impl App {
                     self.show_symbols = false;
                     self.show_outline = false;
                     self.show_assets = false;
+                    self.show_options = false;
+                    self.show_file_panel = false;
                 }
                 self.editor_viewport_width = 0.0;
                 self.handle_pdf_width_change(old_fit, false)
@@ -2251,6 +2304,8 @@ impl App {
                     self.show_symbols = false;
                     self.show_match = false;
                     self.show_assets = false;
+                    self.show_options = false;
+                    self.show_file_panel = false;
                     self.refresh_outline();
                 }
                 self.editor_viewport_width = 0.0;
@@ -2263,6 +2318,34 @@ impl App {
                     self.show_symbols = false;
                     self.show_match = false;
                     self.show_outline = false;
+                    self.show_options = false;
+                    self.show_file_panel = false;
+                }
+                self.editor_viewport_width = 0.0;
+                self.handle_pdf_width_change(old_fit, false)
+            }
+            Message::ToggleOptions => {
+                let old_fit = ui::pdf_fit_base_width(self);
+                self.show_options = !self.show_options;
+                if self.show_options {
+                    self.show_symbols = false;
+                    self.show_match = false;
+                    self.show_outline = false;
+                    self.show_assets = false;
+                    self.show_file_panel = false;
+                }
+                self.editor_viewport_width = 0.0;
+                self.handle_pdf_width_change(old_fit, false)
+            }
+            Message::ToggleFilePanel => {
+                let old_fit = ui::pdf_fit_base_width(self);
+                self.show_file_panel = !self.show_file_panel;
+                if self.show_file_panel {
+                    self.show_symbols = false;
+                    self.show_match = false;
+                    self.show_outline = false;
+                    self.show_assets = false;
+                    self.show_options = false;
                 }
                 self.editor_viewport_width = 0.0;
                 self.handle_pdf_width_change(old_fit, false)
@@ -2651,8 +2734,7 @@ impl App {
                         if let Ok(bytes) = std::fs::read(&target_path) {
                             let content = String::from_utf8_lossy(&bytes).into_owned();
                             recent::record_recent(&mut self.recent_files, target_path.clone());
-                            let id = self.alloc_tab_id();
-                            let mut new_tab = TabState::new(id);
+                            let mut new_tab = self.make_tab();
                             new_tab.doc.load_text(target_path, content);
                             self.tabs.push(new_tab);
                             let new_idx = self.tabs.len() - 1;
@@ -2877,6 +2959,71 @@ impl App {
                 self.persist_user_settings();
                 Task::none()
             }
+            Message::SetTheme(dark) => {
+                self.dark_mode = dark;
+                self.persist_user_settings();
+                Task::none()
+            }
+            Message::SetTabSize(sz) => {
+                let clamped = sz.clamp(2, 8);
+                self.tab_size = clamped;
+                for tab in &mut self.tabs {
+                    tab.doc.set_tab_size(clamped);
+                }
+                self.persist_user_settings();
+                self.status = format!("Tab width set to {clamped} spaces");
+                Task::none()
+            }
+            Message::ToggleTabGuides => {
+                self.show_tab_guides = !self.show_tab_guides;
+                self.persist_user_settings();
+                self.status = if self.show_tab_guides {
+                    "Tab indent guides enabled".to_string()
+                } else {
+                    "Tab indent guides disabled".to_string()
+                };
+                Task::none()
+            }
+            Message::SetEditorFontSize(sz) => {
+                self.editor_font_size = sz.clamp(11.0, 30.0);
+                self.persist_user_settings();
+                Task::none()
+            }
+            Message::SetLineHeightScale(scale) => {
+                self.line_height_scale = (scale * 20.0).round() / 20.0;
+                self.line_height_scale = self.line_height_scale.clamp(1.15, 2.0);
+                self.persist_user_settings();
+                Task::none()
+            }
+            Message::SetCharWidthScale(scale) => {
+                self.char_width_scale = (scale * 100.0).round() / 100.0;
+                self.char_width_scale = self.char_width_scale.clamp(0.80, 1.30);
+                self.persist_user_settings();
+                Task::none()
+            }
+            Message::ResetOptions => {
+                let defaults = UserSettings::default();
+                self.dark_mode = defaults.dark_mode;
+                self.editor_font_size = defaults.editor_font_size;
+                self.auto_close = defaults.auto_close;
+                self.live_compile = defaults.live_compile;
+                self.pdf_magnifier_enabled = defaults.pdf_magnifier;
+                self.spell_lang = defaults.spell_lang;
+                self.tab_size = defaults.tab_size;
+                self.show_tab_guides = defaults.show_tab_guides;
+                self.line_height_scale = defaults.line_height_scale;
+                self.char_width_scale = defaults.char_width_scale;
+                for tab in &mut self.tabs {
+                    tab.doc.set_tab_size(self.tab_size);
+                }
+                if !self.live_compile {
+                    self.cancel_live_compile();
+                    self.tab_mut().staged_build = None;
+                }
+                self.persist_user_settings();
+                self.status = "Options reset to defaults".to_string();
+                self.set_pdf_zoom(1.0)
+            }
             Message::ToggleAutoClose => {
                 self.auto_close = !self.auto_close;
                 self.persist_user_settings();
@@ -3068,8 +3215,7 @@ impl App {
                 } else if res.file_path.exists() {
                     if let Ok(content) = std::fs::read_to_string(&res.file_path) {
                         recent::record_recent(&mut self.recent_files, res.file_path.clone());
-                        let id = self.alloc_tab_id();
-                        let mut new_tab = TabState::new(id);
+                        let mut new_tab = self.make_tab();
                         new_tab.doc.load_text(res.file_path.clone(), content);
                         self.tabs.push(new_tab);
                         let new_idx = self.tabs.len() - 1;
@@ -3610,8 +3756,8 @@ impl App {
                     );
                 }
 
-                let id = self.alloc_tab_id();
-                self.tabs.push(TabState::new(id));
+                let tab = self.make_tab();
+                self.tabs.push(tab);
                 let new_idx = self.tabs.len() - 1;
                 self.screen = Screen::Editor;
                 self.status = "New document".to_string();
@@ -3704,8 +3850,7 @@ impl App {
                     self.tabs[0].clear_pdf();
                     0
                 } else {
-                    let id = self.alloc_tab_id();
-                    let mut new_tab = TabState::new(id);
+                    let mut new_tab = self.make_tab();
                     new_tab.doc.load_text(path, content);
                     self.tabs.push(new_tab);
                     self.tabs.len() - 1
@@ -3734,8 +3879,7 @@ impl App {
             }
             Message::ProjectMasterAutoOpened(Ok((master_path, master_content))) => {
                 if self.find_tab_by_path(&master_path).is_none() {
-                    let id = self.alloc_tab_id();
-                    let mut master_tab = TabState::new(id);
+                    let mut master_tab = self.make_tab();
                     master_tab
                         .doc
                         .load_text(master_path.clone(), master_content.clone());
@@ -4332,6 +4476,15 @@ mod tests {
         app.show_assets = true;
         let _ = app.view();
         app.show_assets = false;
+
+        app.show_options = true;
+        app.show_tab_guides = true;
+        let _ = app.view();
+        app.show_options = false;
+
+        app.show_file_panel = true;
+        let _ = app.view();
+        app.show_file_panel = false;
 
         app.show_log = true;
         app.log_tab = LogTab::Linter;
