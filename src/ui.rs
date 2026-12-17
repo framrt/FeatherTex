@@ -149,6 +149,117 @@ pub fn editor_total_content_height_scaled(
         + EDITOR_BOTTOM_BREATHING
 }
 
+pub fn editor_wrap_columns(available_text_w: f32, char_w: f32) -> usize {
+    let inner_w = (available_text_w - EDITOR_PADDING - 24.0).max(char_w * 12.0);
+    ((inner_w / char_w.max(1.0)).floor() as usize).max(12)
+}
+
+/// Computes `(visual_row_0based, visual_col)` at `target_byte` inside `line`
+/// using word-boundary wrapping with glyph fallback (`Wrapping::WordOrGlyph`).
+pub fn cursor_wrapped_pos(
+    line: &str,
+    target_byte: usize,
+    tab_size: usize,
+    max_cols: usize,
+) -> (usize, usize) {
+    let tw = tab_size.clamp(2, 8);
+    let max_cols = max_cols.max(1);
+    let mut target = target_byte.min(line.len());
+    while target > 0 && !line.is_char_boundary(target) {
+        target -= 1;
+    }
+
+    let mut row = 0usize;
+    let mut col = 0usize;
+    let mut idx = 0usize;
+    let len = line.len();
+
+    while idx < len {
+        let ch = line[idx..].chars().next().unwrap();
+        let ch_len = ch.len_utf8();
+        if ch.is_whitespace() {
+            if target <= idx {
+                return (row, col);
+            }
+            let w = if ch == '\t' { tw - (col % tw) } else { 1 };
+            if col > 0 && col + w > max_cols {
+                row += 1;
+                col = 0;
+            }
+            col += w;
+            idx += ch_len;
+        } else {
+            let mut end = idx;
+            let mut word_cols = 0usize;
+            while end < len {
+                let wc = line[end..].chars().next().unwrap();
+                if wc.is_whitespace() {
+                    break;
+                }
+                word_cols += 1;
+                end += wc.len_utf8();
+            }
+            if col > 0 && col + word_cols > max_cols {
+                row += 1;
+                col = 0;
+            }
+            let mut w_idx = idx;
+            while w_idx < end {
+                if target <= w_idx {
+                    return (row, col);
+                }
+                if col >= max_cols {
+                    row += 1;
+                    col = 0;
+                }
+                let wc = line[w_idx..].chars().next().unwrap();
+                col += 1;
+                w_idx += wc.len_utf8();
+            }
+            idx = end;
+        }
+    }
+    (row, col)
+}
+
+pub fn wrapped_line_visual_rows(line: &str, tab_size: usize, max_cols: usize) -> usize {
+    cursor_wrapped_pos(line, line.len(), tab_size, max_cols).0 + 1
+}
+
+pub fn visual_row_for_line(
+    doc: &crate::document::Document,
+    target_line: usize,
+    word_wrap: bool,
+    max_cols: usize,
+) -> usize {
+    if !word_wrap {
+        return target_line.min(doc.line_count());
+    }
+    let tab_size = doc.tab_size;
+    let limit = target_line.min(doc.line_count());
+    let mut row = 0usize;
+    for line in doc.content.lines().take(limit) {
+        row += wrapped_line_visual_rows(&line, tab_size, max_cols);
+    }
+    row
+}
+
+pub fn total_visual_rows(
+    doc: &crate::document::Document,
+    word_wrap: bool,
+    max_cols: usize,
+) -> usize {
+    if !word_wrap {
+        return doc.line_count();
+    }
+    let tab_size = doc.tab_size;
+    doc.content
+        .lines()
+        .map(|line| wrapped_line_visual_rows(&line, tab_size, max_cols))
+        .sum::<usize>()
+        .max(1)
+}
+
 fn close_panel_button(on_press: Message) -> Element<'static, Message> {
     button(
         text("×")
@@ -401,7 +512,7 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
 
     card_content = card_content.push(
         text(format!(
-            "FeatherTex v{}  ·  Ctrl+N New  ·  Ctrl+O Open  ·  Ctrl+S Save  ·  F5 / Ctrl+B Compile",
+            "FeatherTex v{}  ·  Ctrl+N New  ·  Ctrl+O Open  ·  Ctrl+S Save  ·  Ctrl+Space Complete  ·  Ctrl+B Compile",
             crate::quality::APP_VERSION
         ))
         .size(11)
@@ -797,6 +908,12 @@ fn view_editor(app: &App) -> Element<'_, Message> {
         Some(wc) => format!("{} words", wc.total_words()),
         None => "Words...".to_string(),
     };
+    let can_suggest = tab.doc.completion_context().is_some() && app.suggestions.is_empty();
+    let suggest_label = if compact_bar {
+        "Ctrl+Space"
+    } else {
+        "Ctrl+Space Suggest"
+    };
 
     let mut status_items = row![
         status_badge,
@@ -852,11 +969,18 @@ fn view_editor(app: &App) -> Element<'_, Message> {
             .padding([2, 6])
             .style(theme::ghost_button)
             .on_press(Message::ZoomInEditor),
+        container(vertical_rule(1).style(theme::subtle_rule))
+            .height(Length::Fixed(14.0))
+            .padding([0, 6]),
+        button(text(suggest_label).font(theme::mono_font()).size(11))
+            .padding([2, 8])
+            .style(theme::toggle_toolbar_button(can_suggest))
+            .on_press(Message::TriggerSuggestions),
     ]
     .spacing(4)
     .align_y(Alignment::Center);
 
-    if app.window_size.width >= 980.0 {
+    if app.window_size.width >= 1080.0 {
         status_items = status_items.push(
             text("  ·  Ctrl+S  ·  Ctrl+B")
                 .size(11)
@@ -1659,24 +1783,50 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
     let max_chars = tab.doc.max_line_chars();
     let needed_text_w =
         editor_needed_text_width_scaled(max_chars, font_size, app.char_width_scale);
-    let needs_horizontal_scroll = needed_text_w > available_text_w;
+    let needs_horizontal_scroll = !app.word_wrap && needed_text_w > available_text_w;
+    let wrap_cols = editor_wrap_columns(available_text_w, char_w);
 
     // Virtualize fixed left line numbers: only materialize rows visible in viewport,
     // shifted vertically by `gutter_offset_y` so they stay pinned horizontally on the left.
     let scroll_y = tab.editor_scroll_offset.y.max(0.0);
     let viewport_h = app.editor_viewport_height.max(400.0);
-    let first_visible = (((scroll_y - EDITOR_PADDING) / line_height).floor().max(0.0) as usize)
-        .saturating_sub(GUTTER_BUFFER_LINES)
-        .min(line_count);
-    let visible_lines_count =
+    let first_vis_row_target = (((scroll_y - EDITOR_PADDING) / line_height).floor().max(0.0)
+        as usize)
+        .saturating_sub(GUTTER_BUFFER_LINES);
+    let visible_rows_count =
         ((viewport_h / line_height).ceil() as usize) + GUTTER_BUFFER_LINES * 2 + 2;
-    let last_visible = (first_visible + visible_lines_count).min(line_count);
-    let gutter_offset_y = EDITOR_PADDING + (first_visible as f32) * line_height - scroll_y;
+    let last_vis_row_target = first_vis_row_target + visible_rows_count;
+
+    let visible_entries: Vec<(usize, usize, usize)> = if app.word_wrap {
+        let mut entries = Vec::new();
+        let mut row_cursor = 0usize;
+        for (idx, line_txt) in tab.doc.content.lines().enumerate() {
+            let span = wrapped_line_visual_rows(&line_txt, app.tab_size, wrap_cols);
+            let row_end = row_cursor + span;
+            if row_end > first_vis_row_target && row_cursor < last_vis_row_target {
+                entries.push((idx, row_cursor, span));
+            }
+            row_cursor = row_end;
+            if row_cursor >= last_vis_row_target {
+                break;
+            }
+        }
+        entries
+    } else {
+        let first_visible = first_vis_row_target.min(line_count);
+        let last_visible = last_vis_row_target.min(line_count);
+        (first_visible..last_visible)
+            .map(|idx| (idx, idx, 1))
+            .collect()
+    };
+
+    let first_vis_row_start = visible_entries.first().map_or(0, |e| e.1);
+    let gutter_offset_y = EDITOR_PADDING + (first_vis_row_start as f32) * line_height - scroll_y;
 
     let num_font_size = (font_size * 0.85).round().max(11.0);
     let mut line_nums = Column::new().spacing(0);
 
-    for idx in first_visible..last_visible {
+    for &(idx, _row_start, row_span) in &visible_entries {
         let is_error = tab.error_lines.contains(&idx);
         let is_active = idx == cursor_line || tab.sync_highlight_line == Some(idx);
         let num_text = text(format!("{}", idx + 1))
@@ -1713,6 +1863,21 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
         }
 
         line_nums = line_nums.push(cell);
+
+        if row_span > 1 {
+            let mut cont = container(Space::new(
+                Length::Fill,
+                Length::Fixed(((row_span - 1) as f32) * line_height),
+            ))
+            .width(Length::Fill)
+            .height(Length::Fixed(((row_span - 1) as f32) * line_height));
+            if is_error {
+                cont = cont.style(theme::gutter_error_line);
+            } else if is_active {
+                cont = cont.style(theme::gutter_active_line);
+            }
+            line_nums = line_nums.push(cont);
+        }
     }
 
     let gutter_rows: Element<'_, Message> = container(line_nums)
@@ -1744,7 +1909,11 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
         .font(theme::mono_font())
         .size(font_size)
         .line_height(LineHeight::Absolute(line_height.into()))
-        .wrapping(Wrapping::None)
+        .wrapping(if app.word_wrap {
+            Wrapping::WordOrGlyph
+        } else {
+            Wrapping::None
+        })
         .style(theme::editor_style)
         .padding(Padding {
             top: EDITOR_PADDING,
@@ -1813,6 +1982,11 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
                         }
                         keyboard::Key::Character("a" | "A") => {
                             return Some(text_editor::Binding::SelectAll);
+                        }
+                        keyboard::Key::Named(keyboard::key::Named::Space) => {
+                            return Some(text_editor::Binding::Custom(
+                                Message::TriggerSuggestions,
+                            ));
                         }
                         _ => {}
                     }
@@ -1903,32 +2077,28 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
     // Render error / reverse-sync line highlight bands BEHIND `editor_scroll` in viewport space
     // so they never interfere with `TextEditor` scroll delegation or focus state.
     let highlight_layer: Element<'_, Message> = {
-        let mut vis_highlights: Vec<(usize, bool)> = tab
-            .error_lines
+        let mut vis_highlights: Vec<(usize, usize, bool)> = visible_entries
             .iter()
-            .copied()
-            .filter(|&l| l >= first_visible && l < last_visible)
-            .map(|l| (l, true))
+            .filter_map(|&(idx, row_start, row_span)| {
+                if tab.error_lines.contains(&idx) {
+                    Some((row_start, row_span, true))
+                } else if tab.sync_highlight_line == Some(idx) {
+                    Some((row_start, row_span, false))
+                } else {
+                    None
+                }
+            })
             .collect();
-
-        if let Some(sync_l) = tab.sync_highlight_line {
-            if sync_l >= first_visible
-                && sync_l < last_visible
-                && !tab.error_lines.contains(&sync_l)
-            {
-                vis_highlights.push((sync_l, false));
-            }
-        }
-        vis_highlights.sort_unstable_by_key(|&(l, _)| l);
+        vis_highlights.sort_unstable_by_key(|&(row_start, _, _)| row_start);
 
         if vis_highlights.is_empty() {
             container(Space::new(0, 0)).into()
         } else {
             let mut bands = Column::new().spacing(0);
             let mut cur_y = 0.0_f32;
-            for (hl_line, is_error) in vis_highlights {
-                let raw_top = EDITOR_PADDING + (hl_line as f32) * line_height - scroll_y;
-                let raw_bottom = raw_top + line_height;
+            for (row_start, row_span, is_error) in vis_highlights {
+                let raw_top = EDITOR_PADDING + (row_start as f32) * line_height - scroll_y;
+                let raw_bottom = raw_top + (row_span as f32) * line_height;
                 if raw_bottom <= 0.0 || raw_top >= viewport_h {
                     continue;
                 }
@@ -1958,18 +2128,18 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
     };
 
     let popup_overlay: Element<'_, Message> = if has_suggestions {
-        view_suggestion_popup(app, font_size, line_height, gutter_w)
+        view_suggestion_popup(app, font_size, line_height, gutter_w, wrap_cols)
     } else {
         container(Space::new(0, 0)).into()
     };
 
     let tab_guides_layer: Element<'_, Message> = if app.show_tab_guides {
-        let mut vis_tabs = Vec::with_capacity(last_visible.saturating_sub(first_visible));
-        for idx in first_visible..last_visible {
+        let mut vis_tabs = Vec::with_capacity(visible_entries.len());
+        for &(idx, row_start, row_span) in &visible_entries {
             if let Some(line_txt) = tab.doc.content.line(idx) {
                 let count = count_leading_tabs(&line_txt, app.tab_size);
                 if count > 0 {
-                    vis_tabs.push((idx, count));
+                    vis_tabs.push((idx, row_start, row_span, count));
                 }
             }
         }
@@ -3333,20 +3503,32 @@ fn view_suggestion_popup(
     font_size: f32,
     line_height: f32,
     gutter_w: f32,
+    wrap_cols: usize,
 ) -> Element<'_, Message> {
     let pal = theme::palette_for(app.dark_mode);
     let tab = app.tab();
-    let (line, _) = tab.doc.content.cursor_position();
-    let visual_col = tab.doc.cursor_visual_col();
+    let (line, col) = tab.doc.content.cursor_position();
     let prefix_len = app
         .active_prefix
         .as_ref()
         .map_or(0, |p| p.chars().count());
-    let start_col = visual_col.saturating_sub(prefix_len);
     let char_width = editor_char_width_scaled(font_size, app.char_width_scale);
 
+    let (vis_row_below, start_col) = if app.word_wrap {
+        let base_row = visual_row_for_line(&tab.doc, line, true, wrap_cols);
+        let (sub_row, wrapped_col) = tab
+            .doc
+            .content
+            .line(line)
+            .map_or((0, 0), |l| cursor_wrapped_pos(&l, col, tab.doc.tab_size, wrap_cols));
+        (base_row + sub_row + 1, wrapped_col.saturating_sub(prefix_len))
+    } else {
+        let visual_col = tab.doc.cursor_visual_col();
+        (line + 1, visual_col.saturating_sub(prefix_len))
+    };
+
     let raw_top =
-        EDITOR_PADDING + ((line + 1) as f32) * line_height + 4.0 - tab.editor_scroll_offset.y;
+        EDITOR_PADDING + (vis_row_below as f32) * line_height + 4.0 - tab.editor_scroll_offset.y;
     let raw_left = gutter_w
         + 1.0
         + EDITOR_PADDING
@@ -3357,7 +3539,7 @@ fn view_suggestion_popup(
     let left_offset = raw_left.max(gutter_w + 8.0).round();
 
     let has_details = app.suggestions.iter().any(|s| s.detail.is_some());
-    let popup_w = if has_details { 384.0 } else { 264.0 };
+    let popup_w = if has_details { 384.0 } else { 320.0 };
 
     let mut rows = Column::new().spacing(2);
     for (idx, suggestion) in app.suggestions.iter().enumerate() {
@@ -3396,7 +3578,7 @@ fn view_suggestion_popup(
         .push(horizontal_rule(1).style(theme::subtle_rule))
         .push(
             container(
-                text("↑↓ navigate · Tab/Enter accept · Esc dismiss")
+                text("↑↓ navigate · Tab/Enter accept · Esc close · Ctrl+Space reopen")
                     .font(theme::math_symbol_font())
                     .shaping(Shaping::Advanced)
                     .size(10)
@@ -4140,7 +4322,7 @@ pub fn count_leading_tabs(line: &str, tab_size: usize) -> usize {
 }
 
 struct TabGuidesOverlay {
-    lines: Vec<(usize, usize)>,
+    lines: Vec<(usize, usize, usize, usize)>,
     tab_size: usize,
     line_height: f32,
     char_w: f32,
@@ -4192,10 +4374,12 @@ impl Widget<Message, Theme, iced::Renderer> for TabGuidesOverlay {
             let max_x = bounds.x + bounds.width;
             let max_y = bounds.y + bounds.height;
 
-            for &(line_idx, tab_count) in &self.lines {
-                let raw_top =
-                    bounds.y + EDITOR_PADDING + (line_idx as f32) * self.line_height - self.scroll_offset.y;
-                let raw_bot = raw_top + self.line_height;
+            for &(line_idx, row_start, row_span, tab_count) in &self.lines {
+                let raw_top = bounds.y
+                    + EDITOR_PADDING
+                    + (row_start as f32) * self.line_height
+                    - self.scroll_offset.y;
+                let raw_bot = raw_top + (row_span as f32) * self.line_height;
                 if raw_bot <= bounds.y || raw_top >= max_y {
                     continue;
                 }
@@ -4657,6 +4841,17 @@ fn view_options_panel(app: &App) -> Element<'_, Message> {
                 .size(10)
                 .color(pal.text_faint),
             row![
+                text("Word wrap (auto line break)")
+                    .size(12)
+                    .color(pal.text_muted),
+                horizontal_space(),
+                button(text(if app.word_wrap { "ON" } else { "OFF" }).size(11))
+                    .padding([3, 10])
+                    .style(theme::toggle_toolbar_button(app.word_wrap))
+                    .on_press(Message::ToggleWordWrap),
+            ]
+            .align_y(Alignment::Center),
+            row![
                 text("Auto-close brackets & $")
                     .size(12)
                     .color(pal.text_muted),
@@ -4704,6 +4899,17 @@ fn view_options_panel(app: &App) -> Element<'_, Message> {
                 spell_chip("EN+IT", "en_US,it_IT"),
             ]
             .spacing(4)
+            .align_y(Alignment::Center),
+            row![
+                text("Autocomplete menu")
+                    .size(12)
+                    .color(pal.text_muted),
+                horizontal_space(),
+                text("Ctrl+Space")
+                    .font(theme::mono_font())
+                    .size(11)
+                    .color(pal.text_faint),
+            ]
             .align_y(Alignment::Center),
         ]
         .spacing(8),
@@ -5307,7 +5513,7 @@ fn view_log_panel(app: &App) -> Element<'_, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::count_leading_tabs;
+    use super::{count_leading_tabs, cursor_wrapped_pos, wrapped_line_visual_rows};
 
     #[test]
     fn counts_leading_tabs_for_spaces_and_literals() {
@@ -5318,5 +5524,16 @@ mod tests {
         assert_eq!(count_leading_tabs("\t\t\tthree", 4), 3);
         assert_eq!(count_leading_tabs("    two_spaces_each", 2), 2);
         assert_eq!(count_leading_tabs("\t    mixed", 4), 2);
+    }
+
+    #[test]
+    fn wraps_long_lines_and_computes_cursor_offset() {
+        assert_eq!(wrapped_line_visual_rows("", 4, 20), 1);
+        assert_eq!(wrapped_line_visual_rows("short text", 4, 20), 1);
+        assert_eq!(wrapped_line_visual_rows("hello world", 4, 8), 2);
+        assert_eq!(cursor_wrapped_pos("hello world", 6, 4, 8), (1, 0));
+        assert_eq!(cursor_wrapped_pos("hello world", 8, 4, 8), (1, 2));
+        // Long unbroken command falls back to glyph wrapping cleanly.
+        assert_eq!(wrapped_line_visual_rows("\\verylongcommandhere", 4, 8), 3);
     }
 }

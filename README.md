@@ -82,6 +82,7 @@ The compiled binary is placed at `target/release/feathertex`. A ready-to-compile
 | `F6` / `Ctrl+Shift+B` | Compile isolated chapter |
 | `Ctrl+F` / `Ctrl+H` / `Ctrl+G` · `F3` / `Shift+F3` | Find / Replace / Go to line · Find next / prev |
 | `Ctrl+/` · `Tab` / `Shift+Tab` | Toggle comment / Indent block |
+| `Ctrl+Space` | Trigger autocomplete suggestions |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom editor font |
 | `Ctrl+Tab` / `Ctrl+W` | Switch / Close tab |
 

@@ -13,6 +13,7 @@ pub struct UserSettings {
     pub show_tab_guides: bool,
     pub line_height_scale: f32,
     pub char_width_scale: f32,
+    pub word_wrap: bool,
 }
 
 impl Default for UserSettings {
@@ -28,6 +29,7 @@ impl Default for UserSettings {
             show_tab_guides: false,
             line_height_scale: 1.5,
             char_width_scale: 1.0,
+            word_wrap: true,
         }
     }
 }
@@ -38,7 +40,7 @@ fn settings_path() -> Option<PathBuf> {
 
 pub fn serialize_settings(s: &UserSettings) -> String {
     format!(
-        "dark_mode={}\neditor_font_size={:.1}\nauto_close={}\nlive_compile={}\npdf_magnifier={}\nspell_lang={}\ntab_size={}\nshow_tab_guides={}\nline_height_scale={:.2}\nchar_width_scale={:.2}\n",
+        "dark_mode={}\neditor_font_size={:.1}\nauto_close={}\nlive_compile={}\npdf_magnifier={}\nspell_lang={}\ntab_size={}\nshow_tab_guides={}\nline_height_scale={:.2}\nchar_width_scale={:.2}\nword_wrap={}\n",
         s.dark_mode,
         s.editor_font_size,
         s.auto_close,
@@ -49,6 +51,7 @@ pub fn serialize_settings(s: &UserSettings) -> String {
         s.show_tab_guides,
         s.line_height_scale.clamp(1.15, 2.0),
         s.char_width_scale.clamp(0.80, 1.30),
+        s.word_wrap,
     )
 }
 
@@ -94,6 +97,8 @@ pub fn parse_settings(raw: &str) -> UserSettings {
             if let Ok(scale) = v.trim().parse::<f32>() {
                 out.char_width_scale = scale.clamp(0.80, 1.30);
             }
+        } else if let Some(v) = trimmed.strip_prefix("word_wrap=") {
+            out.word_wrap = matches!(v.trim(), "true" | "1" | "yes");
         }
     }
     out
@@ -136,6 +141,7 @@ mod tests {
             show_tab_guides: true,
             line_height_scale: 1.75,
             char_width_scale: 1.15,
+            word_wrap: false,
         };
         let txt = serialize_settings(&s);
         let parsed = parse_settings(&txt);

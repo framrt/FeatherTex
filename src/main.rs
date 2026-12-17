@@ -282,6 +282,7 @@ pub struct App {
     pub show_tab_guides: bool,
     pub line_height_scale: f32,
     pub char_width_scale: f32,
+    pub word_wrap: bool,
     pub palette_tab: PaletteTab,
     pub suggestions: Vec<SuggestionItem>,
     pub selected_suggestion: usize,
@@ -398,6 +399,7 @@ impl Default for App {
             show_tab_guides: false,
             line_height_scale: 1.5,
             char_width_scale: 1.0,
+            word_wrap: true,
             palette_tab: PaletteTab::Logic,
             suggestions: Vec::new(),
             selected_suggestion: 0,
@@ -530,6 +532,7 @@ pub enum Message {
     SetEditorFontSize(f32),
     SetLineHeightScale(f32),
     SetCharWidthScale(f32),
+    ToggleWordWrap,
     ResetOptions,
     ToggleAutoClose,
     ToggleLiveCompile,
@@ -573,6 +576,7 @@ pub enum Message {
     NextSuggestion,
     PrevSuggestion,
     DismissSuggestions,
+    TriggerSuggestions,
     EditorAction(text_editor::Action),
     EditorDragMoved { local: Point, viewport: Size },
     EditorDragTick,
@@ -744,6 +748,7 @@ impl App {
         app.show_tab_guides = saved.show_tab_guides;
         app.line_height_scale = saved.line_height_scale;
         app.char_width_scale = saved.char_width_scale;
+        app.word_wrap = saved.word_wrap;
         for tab in &mut app.tabs {
             tab.doc.set_tab_size(saved.tab_size);
         }
@@ -790,6 +795,7 @@ impl App {
             show_tab_guides: self.show_tab_guides,
             line_height_scale: self.line_height_scale,
             char_width_scale: self.char_width_scale,
+            word_wrap: self.word_wrap,
         });
     }
 
@@ -852,7 +858,7 @@ impl App {
                 self.tab_mut().sync_highlight_line = None;
                 self.refresh_outline();
                 self.refresh_label_cache();
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 let img_name = img_path
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -1394,9 +1400,7 @@ impl App {
         self.editor_drag_local = None;
         let target = index.min(self.tabs.len() - 1);
         self.active_tab = target;
-        self.suggestions.clear();
-        self.selected_suggestion = 0;
-        self.active_prefix = None;
+        self.clear_suggestions();
         self.show_folder_menu = false;
         self.show_recipe_menu = false;
         self.pdf_magnifier_hover = None;
@@ -1520,10 +1524,23 @@ impl App {
         )
     }
 
+    fn current_wrap_columns(&self) -> usize {
+        let font_size = self.effective_editor_font_size();
+        let char_w = ui::editor_char_width_scaled(font_size, self.char_width_scale);
+        let view_w = if self.editor_viewport_width > 50.0 {
+            self.editor_viewport_width
+        } else {
+            ui::editor_code_viewport_width(self)
+        };
+        ui::editor_wrap_columns(view_w, char_w)
+    }
+
     fn ensure_line_visible(&mut self, line_0based: usize) -> Task<Message> {
         let line_height =
             ui::editor_line_height_scaled(self.effective_editor_font_size(), self.line_height_scale);
-        let line_top = ui::EDITOR_PADDING + (line_0based as f32) * line_height;
+        let wrap_cols = self.current_wrap_columns();
+        let vis_row = ui::visual_row_for_line(&self.tab().doc, line_0based, self.word_wrap, wrap_cols);
+        let line_top = ui::EDITOR_PADDING + (vis_row as f32) * line_height;
         let line_bottom = line_top + line_height;
 
         let view_top = self.tab().editor_scroll_offset.y;
@@ -1774,16 +1791,42 @@ impl App {
         self.selected_suggestion = 0;
     }
 
+    fn clear_suggestions(&mut self) {
+        self.suggestions.clear();
+        self.selected_suggestion = 0;
+        self.active_prefix = None;
+    }
+
     fn ensure_cursor_visible(&mut self) -> Task<Message> {
         let font_size = self.effective_editor_font_size();
         let line_height = ui::editor_line_height_scaled(font_size, self.line_height_scale);
         let char_w = ui::editor_char_width_scaled(font_size, self.char_width_scale);
+        let view_w = if self.editor_viewport_width > 50.0 {
+            self.editor_viewport_width
+        } else {
+            ui::editor_code_viewport_width(self)
+        };
+        let wrap_cols = ui::editor_wrap_columns(view_w, char_w);
 
         let tab = self.tab();
-        let (cursor_line, _) = tab.doc.content.cursor_position();
+        let (cursor_line, cursor_col) = tab.doc.content.cursor_position();
         let visual_col = tab.doc.cursor_visual_col();
 
-        let cursor_top = ui::EDITOR_PADDING + (cursor_line as f32) * line_height;
+        let vis_row = if self.word_wrap {
+            let base_row = ui::visual_row_for_line(&tab.doc, cursor_line, true, wrap_cols);
+            let sub_row = tab
+                .doc
+                .content
+                .line(cursor_line)
+                .map_or(0, |line| {
+                    ui::cursor_wrapped_pos(&line, cursor_col, tab.doc.tab_size, wrap_cols).0
+                });
+            base_row + sub_row
+        } else {
+            cursor_line
+        };
+
+        let cursor_top = ui::EDITOR_PADDING + (vis_row as f32) * line_height;
         let cursor_bottom = cursor_top + line_height;
         let view_top = tab.editor_scroll_offset.y.max(0.0);
         let view_bottom = view_top + self.editor_viewport_height;
@@ -1799,21 +1842,20 @@ impl App {
         };
 
         let cursor_x = ui::EDITOR_PADDING + (visual_col as f32) * char_w;
-        let view_w = if self.editor_viewport_width > 50.0 {
-            self.editor_viewport_width
-        } else {
-            ui::editor_code_viewport_width(self)
-        };
         let view_left = tab.editor_scroll_offset.x.max(0.0);
         let view_right = view_left + view_w;
         let max_chars = tab.doc.max_line_chars().max(visual_col);
         let needed_w =
             ui::editor_needed_text_width_scaled(max_chars, font_size, self.char_width_scale);
-        let max_scroll_x = (needed_w - view_w).max(0.0);
+        let max_scroll_x = if self.word_wrap {
+            0.0
+        } else {
+            (needed_w - view_w).max(0.0)
+        };
         let right_margin = (char_w * 4.0).max(32.0);
         let left_margin = ui::EDITOR_PADDING + (char_w * 2.0);
 
-        let new_x = if max_scroll_x <= 0.5 || visual_col == 0 {
+        let new_x = if self.word_wrap || max_scroll_x <= 0.5 || visual_col == 0 {
             0.0
         } else if cursor_x > view_right - right_margin {
             (cursor_x - view_w + right_margin + char_w * 4.0)
@@ -1870,13 +1912,19 @@ impl App {
         }
 
         let font_size = self.effective_editor_font_size();
+        let char_w = ui::editor_char_width_scaled(font_size, self.char_width_scale);
         let max_chars = self.tab().doc.max_line_chars();
-        let line_count = self.tab().doc.line_count();
-        let max_scroll_x =
+        let wrap_cols = ui::editor_wrap_columns(vw, char_w);
+        let vis_rows =
+            ui::total_visual_rows(&self.tab().doc, self.word_wrap, wrap_cols);
+        let max_scroll_x = if self.word_wrap {
+            0.0
+        } else {
             (ui::editor_needed_text_width_scaled(max_chars, font_size, self.char_width_scale) - vw)
-                .max(0.0);
+                .max(0.0)
+        };
         let max_scroll_y = (ui::editor_total_content_height_scaled(
-            line_count,
+            vis_rows,
             font_size,
             self.line_height_scale,
         ) - vh)
@@ -1937,6 +1985,13 @@ impl App {
                 && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Escape))
             {
                 return Some(Message::DismissOverlays);
+            }
+            if modifiers.alt()
+                && !modifiers.command()
+                && !modifiers.shift()
+                && matches!(key.as_ref(), keyboard::Key::Character("z" | "Z"))
+            {
+                return Some(Message::ToggleWordWrap);
             }
             if !modifiers.command() || modifiers.alt() {
                 return None;
@@ -2035,8 +2090,7 @@ impl App {
                     handle.abort();
                 }
                 self.screen = Screen::Welcome;
-                self.suggestions.clear();
-                self.selected_suggestion = 0;
+                self.clear_suggestions();
                 self.show_folder_menu = false;
                 self.show_recipe_menu = false;
                 self.pdf_context_menu = None;
@@ -2104,9 +2158,7 @@ impl App {
                     self.show_pdf = false;
                     self.show_log = false;
                     self.show_folder_menu = false;
-                    self.suggestions.clear();
-                    self.selected_suggestion = 0;
-                    self.active_prefix = None;
+                    self.clear_suggestions();
                     self.screen = Screen::Welcome;
                     self.status = format!("Closed {closed_name}");
                     return Task::none();
@@ -2423,7 +2475,7 @@ impl App {
                 self.tab_mut().sync_highlight_line = None;
                 self.refresh_outline();
                 self.refresh_label_cache();
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = if added_booktabs {
                     format!(
                         "Inserted {}×{} table (+ \\usepackage{{booktabs}})",
@@ -2506,7 +2558,7 @@ impl App {
                 self.tab_mut().doc.insert_snippet(&cite_str);
                 let cur_l = self.tab().doc.content.cursor_position().0 + 1;
                 self.tab_mut().last_edited_line = Some(cur_l);
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = format!("Inserted {cite_str}");
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
@@ -2745,7 +2797,7 @@ impl App {
                 let file_name = self.tab().doc.file_name();
                 self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = format!("{file_name} · line {target_line}");
                 let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
                 Task::batch([switch_task, scroll_task])
@@ -2901,7 +2953,7 @@ impl App {
                 self.show_goto_bar = false;
                 self.tab_mut().doc.jump_to_line(clamped);
                 self.tab_mut().sync_highlight_line = Some(clamped.saturating_sub(1));
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = format!("Line {clamped}");
                 self.ensure_line_visible(clamped.saturating_sub(1))
             }
@@ -2913,7 +2965,7 @@ impl App {
                 let cur_l = self.tab().doc.content.cursor_position().0 + 1;
                 self.tab_mut().last_edited_line = Some(cur_l);
                 self.tab_mut().sync_highlight_line = None;
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.refresh_outline();
                 self.status = if count == 1 {
                     "Toggled comment on 1 line".to_string()
@@ -2930,7 +2982,7 @@ impl App {
                 if changed > 0 {
                     let cur_l = self.tab().doc.content.cursor_position().0 + 1;
                     self.tab_mut().last_edited_line = Some(cur_l);
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -2946,7 +2998,7 @@ impl App {
                 if changed > 0 {
                     let cur_l = self.tab().doc.content.cursor_position().0 + 1;
                     self.tab_mut().last_edited_line = Some(cur_l);
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3001,6 +3053,22 @@ impl App {
                 self.persist_user_settings();
                 Task::none()
             }
+            Message::ToggleWordWrap => {
+                self.word_wrap = !self.word_wrap;
+                self.persist_user_settings();
+                if self.word_wrap {
+                    self.tab_mut().editor_scroll_offset.x = 0.0;
+                    let y = self.tab().editor_scroll_offset.y;
+                    self.status = "Word wrap enabled".to_string();
+                    return scrollable::scroll_to(
+                        self.editor_scroll_id.clone(),
+                        scrollable::AbsoluteOffset { x: 0.0, y },
+                    );
+                } else {
+                    self.status = "Word wrap disabled".to_string();
+                }
+                Task::none()
+            }
             Message::ResetOptions => {
                 let defaults = UserSettings::default();
                 self.dark_mode = defaults.dark_mode;
@@ -3013,6 +3081,7 @@ impl App {
                 self.show_tab_guides = defaults.show_tab_guides;
                 self.line_height_scale = defaults.line_height_scale;
                 self.char_width_scale = defaults.char_width_scale;
+                self.word_wrap = defaults.word_wrap;
                 for tab in &mut self.tabs {
                     tab.doc.set_tab_size(self.tab_size);
                 }
@@ -3226,7 +3295,7 @@ impl App {
                 let file_name = self.tab().doc.file_name();
                 self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = format!("Source · {file_name}, line {target_line}");
                 let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
                 Task::batch([switch_task, scroll_task])
@@ -3240,7 +3309,7 @@ impl App {
             Message::JumpToLine(line_1based) => {
                 self.tab_mut().doc.jump_to_line(line_1based);
                 self.tab_mut().sync_highlight_line = None;
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = format!("Line {line_1based}");
                 self.ensure_line_visible(line_1based.saturating_sub(1))
             }
@@ -3272,7 +3341,7 @@ impl App {
                 tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                 tab.sync_highlight_line = None;
                 let has_pkg = cand.package.is_none_or(|pkg| tab.doc.has_package(pkg));
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 self.status = match cand.package {
                     Some(pkg) if !has_pkg => format!(
                         "Inserted {} (requires \\usepackage{{{pkg}}})",
@@ -3329,7 +3398,7 @@ impl App {
                 tab.doc.insert_snippet(snippet);
                 tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                 tab.sync_highlight_line = None;
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
                 Task::batch([scroll_task, live_task])
@@ -3362,7 +3431,7 @@ impl App {
                             format!("Formula inserted (+ \\usepackage{{{pkg}}} in preamble)");
                     }
                 }
-                self.refresh_suggestions();
+                self.clear_suggestions();
                 let scroll_task = self.ensure_cursor_visible();
                 let live_task = self.schedule_live_compile(650, false);
                 Task::batch([scroll_task, live_task])
@@ -3424,8 +3493,13 @@ impl App {
                 Task::none()
             }
             Message::DismissSuggestions => {
-                self.suggestions.clear();
-                self.selected_suggestion = 0;
+                self.clear_suggestions();
+                Task::none()
+            }
+            Message::TriggerSuggestions => {
+                if self.screen == Screen::Editor {
+                    self.refresh_suggestions();
+                }
                 Task::none()
             }
             Message::AcceptSuggestion => {
@@ -3444,7 +3518,19 @@ impl App {
                     }
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    if !choice.is_arg_completion
+                        && matches!(
+                            self.tab().doc.completion_context(),
+                            Some(
+                                CompletionContext::Citation { .. }
+                                    | CompletionContext::Reference { .. }
+                            )
+                        )
+                    {
+                        self.refresh_suggestions();
+                    } else {
+                        self.clear_suggestions();
+                    }
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3468,7 +3554,19 @@ impl App {
                     }
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    if !choice.is_arg_completion
+                        && matches!(
+                            self.tab().doc.completion_context(),
+                            Some(
+                                CompletionContext::Citation { .. }
+                                    | CompletionContext::Reference { .. }
+                            )
+                        )
+                    {
+                        self.refresh_suggestions();
+                    } else {
+                        self.clear_suggestions();
+                    }
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3482,6 +3580,17 @@ impl App {
                 let is_click = matches!(action, text_editor::Action::Click(_));
                 let is_drag = matches!(action, text_editor::Action::Drag(_));
                 let is_scroll = matches!(action, text_editor::Action::Scroll { .. });
+                let had_active_completion =
+                    !self.suggestions.is_empty() || self.active_prefix.is_some();
+                let should_refresh_suggestions = match &action {
+                    text_editor::Action::Edit(text_editor::Edit::Insert(ch)) => {
+                        !ch.is_whitespace()
+                    }
+                    text_editor::Action::Edit(text_editor::Edit::Backspace) => {
+                        had_active_completion
+                    }
+                    _ => false,
+                };
 
                 if is_edit || is_click {
                     self.pdf_context_menu = None;
@@ -3529,7 +3638,11 @@ impl App {
                     }
                 }
 
-                self.refresh_suggestions();
+                if should_refresh_suggestions {
+                    self.refresh_suggestions();
+                } else {
+                    self.clear_suggestions();
+                }
                 let scroll_task =
                     if !is_scroll && !is_click && !is_drag && new_cursor != prev_cursor {
                         self.ensure_cursor_visible()
@@ -3600,7 +3713,7 @@ impl App {
                     let tab = self.tab_mut();
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     self.status = "Cut".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
@@ -3621,7 +3734,7 @@ impl App {
                     tab.doc.insert_snippet(&text);
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
                     let spell_task = self.schedule_auto_spellcheck(900);
@@ -3634,7 +3747,7 @@ impl App {
                     let tab = self.tab_mut();
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     self.status = "Undone".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
@@ -3648,7 +3761,7 @@ impl App {
                     let tab = self.tab_mut();
                     tab.last_edited_line = Some(tab.doc.content.cursor_position().0 + 1);
                     tab.sync_highlight_line = None;
-                    self.refresh_suggestions();
+                    self.clear_suggestions();
                     self.status = "Redone".to_string();
                     let scroll_task = self.ensure_cursor_visible();
                     let live_task = self.schedule_live_compile(650, false);
@@ -4619,6 +4732,7 @@ mod tests {
     #[test]
     fn cursor_follow_scrolls_horizontally_and_resets_at_col_zero() {
         let mut app = App::default();
+        app.word_wrap = false;
         app.screen = Screen::Editor;
         app.show_pdf = true;
         app.window_size = Size::new(1000.0, 700.0);
@@ -4665,6 +4779,7 @@ mod tests {
         assert!(by_near > 0.0 && by_far > by_near);
 
         let mut app = App::default();
+        app.word_wrap = false;
         app.screen = Screen::Editor;
         app.editor_viewport_width = 380.0;
         app.editor_viewport_height = 240.0;
@@ -4696,6 +4811,32 @@ mod tests {
     }
 
     #[test]
+    fn word_wrap_keeps_zero_horizontal_scroll_and_tracks_wrapped_rows() {
+        let mut app = App::default();
+        assert!(app.word_wrap);
+        app.screen = Screen::Editor;
+        app.editor_viewport_width = 360.0;
+        app.editor_viewport_height = 200.0;
+
+        let long_line = "word ".repeat(60);
+        app.tab_mut()
+            .doc
+            .load_text(PathBuf::from("/tmp/wrap.tex"), long_line);
+        for _ in 0..240 {
+            app.tab_mut()
+                .doc
+                .apply_action(text_editor::Action::Move(text_editor::Motion::Right), false);
+        }
+
+        let _ = app.ensure_cursor_visible();
+        assert_eq!(app.tab().editor_scroll_offset.x, 0.0);
+        assert!(
+            app.tab().editor_scroll_offset.y > 0.0,
+            "expected vertical scroll when cursor moves onto lower wrapped rows"
+        );
+    }
+
+    #[test]
     fn zoom_in_and_out_always_change_effective_font_size() {
         let mut app = App::default();
         app.show_pdf = true;
@@ -4719,5 +4860,83 @@ mod tests {
                 "expected ZoomOutEditor at width={width} to decrease font size ({zoomed_in} -> {zoomed_back})"
             );
         }
+    }
+
+    #[test]
+    fn arrow_navigation_never_triggers_suggestions_and_clears_open_popup() {
+        let mut app = App::default();
+        app.screen = Screen::Editor;
+        app.tab_mut().doc.load_text(
+            PathBuf::from("/tmp/nav.tex"),
+            "\\begin{itemize}\n\\item first\n\\section{Intro}\n\\emph{hello}\nend".to_string(),
+        );
+
+        // Moving across lines ending in LaTeX commands must never populate suggestions.
+        for _ in 0..4 {
+            for _ in 0..6 {
+                let _ = app.update(Message::EditorAction(text_editor::Action::Move(
+                    text_editor::Motion::Right,
+                )));
+                assert!(
+                    app.suggestions.is_empty() && app.active_prefix.is_none(),
+                    "moving right should not open autocomplete suggestions"
+                );
+            }
+            let _ = app.update(Message::EditorAction(text_editor::Action::Move(
+                text_editor::Motion::Down,
+            )));
+            assert!(
+                app.suggestions.is_empty() && app.active_prefix.is_none(),
+                "moving down should not open autocomplete suggestions"
+            );
+        }
+
+        // Inserting whitespace keeps suggestions closed; typing a command prefix opens them live.
+        let _ = app.update(Message::EditorAction(text_editor::Action::Edit(
+            text_editor::Edit::Insert(' '),
+        )));
+        assert!(app.suggestions.is_empty() && app.active_prefix.is_none());
+
+        for ch in ['\\', 'a', 'l'] {
+            let _ = app.update(Message::EditorAction(text_editor::Action::Edit(
+                text_editor::Edit::Insert(ch),
+            )));
+        }
+        assert!(
+            app.suggestions.iter().any(|s| s.insert_text == "\\alpha"),
+            "typing \\al should open command suggestions"
+        );
+
+        let _ = app.update(Message::EditorAction(text_editor::Action::Edit(
+            text_editor::Edit::Insert('x'),
+        )));
+        assert!(app.suggestions.is_empty());
+        assert_eq!(app.active_prefix.as_deref(), Some("\\alx"));
+
+        let _ = app.update(Message::EditorAction(text_editor::Action::Edit(
+            text_editor::Edit::Backspace,
+        )));
+        assert!(
+            app.suggestions.iter().any(|s| s.insert_text == "\\alpha"),
+            "backspacing a typo during active completion should restore suggestions"
+        );
+
+        // Any cursor movement dismisses the open dropdown immediately.
+        let _ = app.update(Message::EditorAction(text_editor::Action::Move(
+            text_editor::Motion::Left,
+        )));
+        assert!(app.suggestions.is_empty() && app.active_prefix.is_none());
+
+        // Moving back right does not re-open it automatically, while Ctrl+Space (TriggerSuggestions) does.
+        let _ = app.update(Message::EditorAction(text_editor::Action::Move(
+            text_editor::Motion::Right,
+        )));
+        assert!(app.suggestions.is_empty());
+
+        let _ = app.update(Message::TriggerSuggestions);
+        assert!(
+            app.suggestions.iter().any(|s| s.insert_text == "\\alpha"),
+            "TriggerSuggestions should manually open suggestions on \\al"
+        );
     }
 }
