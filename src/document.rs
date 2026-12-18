@@ -163,14 +163,34 @@ impl Document {
         Some(sel)
     }
 
-    fn move_cursor_to(&mut self, line_0based: usize, byte_col: usize) {
+    fn move_to_logical_line_start(&mut self, line_0based: usize) -> usize {
         let target_line = line_0based.min(self.line_count().saturating_sub(1));
         self.content
             .perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
-        for _ in 0..target_line {
+        let mut visual_row = 0usize;
+        let max_steps = (self.line_count().saturating_mul(128)).max(20_000);
+        for _ in 0..max_steps {
+            let prev_pos = self.content.cursor_position();
+            if prev_pos.0 >= target_line {
+                break;
+            }
             self.content
                 .perform(text_editor::Action::Move(text_editor::Motion::Down));
+            if self.content.cursor_position() == prev_pos {
+                break;
+            }
+            visual_row += 1;
         }
+        if self.content.cursor_position().1 > 0 {
+            self.content
+                .perform(text_editor::Action::Move(text_editor::Motion::Home));
+        }
+        visual_row
+    }
+
+    fn move_cursor_to(&mut self, line_0based: usize, byte_col: usize) -> usize {
+        let target_line = line_0based.min(self.line_count().saturating_sub(1));
+        let visual_row = self.move_to_logical_line_start(target_line);
         let char_col = self
             .content
             .line(target_line)
@@ -186,6 +206,7 @@ impl Document {
             self.content
                 .perform(text_editor::Action::Move(text_editor::Motion::Right));
         }
+        visual_row
     }
     fn rebuild_caches(&mut self) {
         let mut max_cols = 0usize;
@@ -873,18 +894,11 @@ impl Document {
         self.rebuild_caches();
     }
 
-    /// Moves the editor cursor to the start of the given 1-based line number.
-    /// Exact because the editor always uses `Wrapping::None`.
-    pub fn jump_to_line(&mut self, line_1based: usize) {
-        let target_0based = line_1based
-            .saturating_sub(1)
-            .min(self.line_count().saturating_sub(1));
-        self.content
-            .perform(text_editor::Action::Move(text_editor::Motion::DocumentStart));
-        for _ in 0..target_0based {
-            self.content
-                .perform(text_editor::Action::Move(text_editor::Motion::Down));
-        }
+    /// Moves the editor cursor to the start of the given 1-based logical line number,
+    /// stepping past any visual wrapped rows when `word_wrap` is enabled, and returns the
+    /// exact 0-based `cosmic_text` visual row index.
+    pub fn jump_to_line(&mut self, line_1based: usize) -> usize {
+        self.move_to_logical_line_start(line_1based.saturating_sub(1))
     }
 
     /// Computes the exact byte offset of the cursor inside `self.text()`.
@@ -1100,7 +1114,7 @@ impl Document {
     }
 
     /// Selects the byte span `[start_byte..end_byte]` in the editor so a search match is highlighted.
-    pub fn select_byte_range(&mut self, start_byte: usize, end_byte: usize) -> usize {
+    pub fn select_byte_range(&mut self, start_byte: usize, end_byte: usize) -> (usize, usize) {
         let text = self.content.text();
         let safe_start = start_byte.min(text.len());
         let safe_end = end_byte.min(text.len()).max(safe_start);
@@ -1112,13 +1126,13 @@ impl Document {
             .unwrap_or(0);
         let col_byte = safe_start - line_start;
 
-        self.move_cursor_to(line_0based, col_byte);
+        let visual_row = self.move_cursor_to(line_0based, col_byte);
         let char_len = text[safe_start..safe_end].chars().count().min(256);
         for _ in 0..char_len {
             self.content
                 .perform(text_editor::Action::Select(text_editor::Motion::Right));
         }
-        line_0based
+        (line_0based, visual_row)
     }
 
     /// Replaces `[start_byte..end_byte]` with `replacement` as an undoable edit.
@@ -1822,8 +1836,9 @@ mod tests {
     fn select_and_replace_byte_range_update_buffer_cleanly() {
         let mut doc = doc_with("Teorema di \\alpha e \\beta.");
         let pos = doc.text().find("\\alpha").unwrap();
-        let line = doc.select_byte_range(pos, pos + "\\alpha".len());
+        let (line, vis_row) = doc.select_byte_range(pos, pos + "\\alpha".len());
         assert_eq!(line, 0);
+        assert_eq!(vis_row, 0);
         assert_eq!(doc.content.selection().as_deref(), Some("\\alpha"));
 
         doc.replace_byte_range(pos, pos + "\\alpha".len(), "\\gamma");
@@ -1865,5 +1880,16 @@ mod tests {
         assert_eq!(doc.text().lines().nth(1), Some("      beta"));
         doc.indent_lines(true);
         assert_eq!(doc.text().lines().nth(1), Some("beta"));
+    }
+
+    #[test]
+    fn jump_to_line_reaches_exact_logical_line_after_long_paragraphs() {
+        let long_para = "word ".repeat(80);
+        let src = format!("{long_para}\nsecond line\n{long_para}\n\\begin{{equation}}\nE=mc^2\n\\end{{equation}}\n");
+        let mut doc = doc_with(&src);
+        doc.jump_to_line(5);
+        assert_eq!(doc.content.cursor_position(), (4, 0));
+        doc.jump_to_line(1);
+        assert_eq!(doc.content.cursor_position(), (0, 0));
     }
 }

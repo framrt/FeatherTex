@@ -22,7 +22,7 @@
 ## Key Features
 
 **Compilation & PDF Preview**
-- **Built-in & Custom Recipes**: `pdfLaTeX`, `LuaLaTeX`, `XeLaTeX`, `BibTeX`, `Biber`, `latexmk`, glossaries, `--shell-escape`, and magic comments (`% !TeX root`, `!TeX program`, `!BIB program`).
+- **Built-in & Custom Recipes**: `pdfLaTeX`, `LuaLaTeX`, `XeLaTeX`, `BibTeX`, `Biber`, `latexmk`, glossaries, custom `PATH` executables/compilers (e.g. `retex`, `xetex`, `tectonic`), `--shell-escape`, and magic comments (`% !TeX root`, `!TeX program`, `!BIB program`).
 - **Isolated Chapter Preview**: Compile only the currently open chapter while inheriting the `main.tex` preamble automatically, without modifying your project structure.
 - **Clean Output Folders**: Generated build artifacts are neatly organized inside `output/` (`pdf/`, `log/`, `bibliography/`, `synctex/`, `auxiliary/`, `diff/`), keeping your source folder clean.
 - **Native PDF Viewer**: Fast Poppler/Cairo rendering (`pdftocairo`/`pdftoppm` fallback), live `.fmt` preamble precompilation, bidirectional **SyncTeX**, toggleable **PDF magnifier**, and one-click PDF export.

@@ -1,7 +1,7 @@
 use crate::recent::config_dir;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecipeStep {
     PdfLatex,
     LuaLatex,
@@ -13,39 +13,197 @@ pub enum RecipeStep {
     LatexMkPdf,
     LatexMkLua,
     LatexMkXe,
+    Custom {
+        program: String,
+        args: String,
+    },
+}
+
+/// Tokenizes whitespace-separated command arguments while preserving `'...'` and `"..."` quotes.
+pub fn split_shell_args(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut in_token = false;
+    let mut chars = raw.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some(q) => {
+                if ch == '\\' && q == '"' && chars.peek() == Some(&'"') {
+                    chars.next();
+                    cur.push('"');
+                } else if ch == q {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
+            }
+            None => {
+                if ch.is_whitespace() {
+                    if in_token {
+                        out.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                } else if ch == '\'' || ch == '"' {
+                    quote = Some(ch);
+                    in_token = true;
+                } else {
+                    cur.push(ch);
+                    in_token = true;
+                }
+            }
+        }
+    }
+    if in_token {
+        out.push(cur);
+    }
+    out
+}
+
+fn encode_recipe_field(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'%' | b',' | b'|' | b':' | b'\n' | b'\r' | 0x7F => {
+                out.push_str(&format!("%{b:02X}"));
+            }
+            0x00..=0x1F => {
+                out.push_str(&format!("%{b:02X}"));
+            }
+            _ if !b.is_ascii() => {
+                out.push_str(&format!("%{b:02X}"));
+            }
+            _ => out.push(b as char),
+        }
+    }
+    out
+}
+
+/// Validates that a custom executable is either a bare binary name (resolved strictly from `PATH`)
+/// or an explicit absolute path, with no relative traversal (`./`, `../`) or control characters.
+pub fn is_valid_custom_program(program: &str) -> bool {
+    let p = program.trim();
+    if p.is_empty() || p == "." || p == ".." {
+        return false;
+    }
+    if p.chars().any(|c| c == '\0' || c == '\n' || c == '\r' || c.is_control()) {
+        return false;
+    }
+    if p.contains('/') || p.contains('\\') {
+        return Path::new(p).is_absolute();
+    }
+    true
+}
+
+fn decode_recipe_field(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 impl RecipeStep {
-    pub const ALL: &[RecipeStep] = &[
-        RecipeStep::PdfLatex,
-        RecipeStep::LuaLatex,
-        RecipeStep::XeLatex,
-        RecipeStep::BibTex,
-        RecipeStep::Biber,
-        RecipeStep::MakeGlossaries,
-        RecipeStep::MakeIndex,
-        RecipeStep::LatexMkPdf,
-        RecipeStep::LatexMkLua,
-        RecipeStep::LatexMkXe,
-    ];
+    /// Parses a user-entered command line like `retex`, `xetex`, or `tectonic -o %outdir %file`.
+    pub fn parse_custom_input(input: &str) -> Option<Self> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let mut chars = trimmed.char_indices().peekable();
+        let mut program = String::new();
+        let mut quote: Option<char> = None;
+        let mut rest_start = trimmed.len();
 
-    pub fn id(self) -> &'static str {
+        while let Some((idx, ch)) = chars.next() {
+            match quote {
+                Some(q) => {
+                    if ch == q {
+                        quote = None;
+                    } else {
+                        program.push(ch);
+                    }
+                }
+                None => {
+                    if ch.is_whitespace() {
+                        rest_start = idx;
+                        break;
+                    } else if ch == '\'' || ch == '"' {
+                        quote = Some(ch);
+                    } else {
+                        program.push(ch);
+                    }
+                }
+            }
+        }
+
+        let program = program.trim().to_string();
+        if !is_valid_custom_program(&program) {
+            return None;
+        }
+        let args = trimmed[rest_start..].trim().to_string();
+        if args.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
+            return None;
+        }
+        Some(RecipeStep::Custom { program, args })
+    }
+
+    pub fn id(&self) -> String {
         match self {
-            RecipeStep::PdfLatex => "pdflatex",
-            RecipeStep::LuaLatex => "lualatex",
-            RecipeStep::XeLatex => "xelatex",
-            RecipeStep::BibTex => "bibtex",
-            RecipeStep::Biber => "biber",
-            RecipeStep::MakeGlossaries => "makeglossaries",
-            RecipeStep::MakeIndex => "makeindex",
-            RecipeStep::LatexMkPdf => "latexmk_pdf",
-            RecipeStep::LatexMkLua => "latexmk_lua",
-            RecipeStep::LatexMkXe => "latexmk_xe",
+            RecipeStep::PdfLatex => "pdflatex".to_string(),
+            RecipeStep::LuaLatex => "lualatex".to_string(),
+            RecipeStep::XeLatex => "xelatex".to_string(),
+            RecipeStep::BibTex => "bibtex".to_string(),
+            RecipeStep::Biber => "biber".to_string(),
+            RecipeStep::MakeGlossaries => "makeglossaries".to_string(),
+            RecipeStep::MakeIndex => "makeindex".to_string(),
+            RecipeStep::LatexMkPdf => "latexmk_pdf".to_string(),
+            RecipeStep::LatexMkLua => "latexmk_lua".to_string(),
+            RecipeStep::LatexMkXe => "latexmk_xe".to_string(),
+            RecipeStep::Custom { program, args } => {
+                if args.trim().is_empty() {
+                    format!("cmd:{}", encode_recipe_field(program))
+                } else {
+                    format!(
+                        "cmd:{}:{}",
+                        encode_recipe_field(program),
+                        encode_recipe_field(args)
+                    )
+                }
+            }
         }
     }
 
     pub fn from_id(s: &str) -> Option<Self> {
-        match s.trim() {
+        let trimmed = s.trim();
+        if let Some(rest) = trimmed.strip_prefix("cmd:") {
+            let mut parts = rest.splitn(2, ':');
+            let prog_enc = parts.next().unwrap_or("");
+            let args_enc = parts.next().unwrap_or("");
+            let program = decode_recipe_field(prog_enc).trim().to_string();
+            if !is_valid_custom_program(&program) {
+                return None;
+            }
+            let args = decode_recipe_field(args_enc).trim().to_string();
+            if args.chars().any(|c| matches!(c, '\0' | '\n' | '\r')) {
+                return None;
+            }
+            return Some(RecipeStep::Custom { program, args });
+        }
+        match trimmed {
             "pdflatex" => Some(RecipeStep::PdfLatex),
             "lualatex" => Some(RecipeStep::LuaLatex),
             "xelatex" => Some(RecipeStep::XeLatex),
@@ -60,22 +218,29 @@ impl RecipeStep {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> String {
         match self {
-            RecipeStep::PdfLatex => "pdfLaTeX",
-            RecipeStep::LuaLatex => "LuaLaTeX",
-            RecipeStep::XeLatex => "XeLaTeX",
-            RecipeStep::BibTex => "BibTeX",
-            RecipeStep::Biber => "Biber",
-            RecipeStep::MakeGlossaries => "MakeGlossaries",
-            RecipeStep::MakeIndex => "MakeIndex",
-            RecipeStep::LatexMkPdf => "latexmk (pdf)",
-            RecipeStep::LatexMkLua => "latexmk (lua)",
-            RecipeStep::LatexMkXe => "latexmk (xe)",
+            RecipeStep::PdfLatex => "pdfLaTeX".to_string(),
+            RecipeStep::LuaLatex => "LuaLaTeX".to_string(),
+            RecipeStep::XeLatex => "XeLaTeX".to_string(),
+            RecipeStep::BibTex => "BibTeX".to_string(),
+            RecipeStep::Biber => "Biber".to_string(),
+            RecipeStep::MakeGlossaries => "MakeGlossaries".to_string(),
+            RecipeStep::MakeIndex => "MakeIndex".to_string(),
+            RecipeStep::LatexMkPdf => "latexmk (pdf)".to_string(),
+            RecipeStep::LatexMkLua => "latexmk (lua)".to_string(),
+            RecipeStep::LatexMkXe => "latexmk (xe)".to_string(),
+            RecipeStep::Custom { program, args } => {
+                if args.trim().is_empty() {
+                    program.clone()
+                } else {
+                    format!("{program} {args}")
+                }
+            }
         }
     }
 
-    pub fn short_label(self) -> &'static str {
+    pub fn short_label(&self) -> &str {
         match self {
             RecipeStep::PdfLatex => "pdf",
             RecipeStep::LuaLatex => "lua",
@@ -87,10 +252,11 @@ impl RecipeStep {
             RecipeStep::LatexMkPdf => "latexmk",
             RecipeStep::LatexMkLua => "lmk-lua",
             RecipeStep::LatexMkXe => "lmk-xe",
+            RecipeStep::Custom { program, .. } => program.as_str(),
         }
     }
 
-    pub fn is_tex_engine(self) -> bool {
+    pub fn is_tex_engine(&self) -> bool {
         matches!(
             self,
             RecipeStep::PdfLatex
@@ -99,6 +265,7 @@ impl RecipeStep {
                 | RecipeStep::LatexMkPdf
                 | RecipeStep::LatexMkLua
                 | RecipeStep::LatexMkXe
+                | RecipeStep::Custom { .. }
         )
     }
 }
@@ -356,7 +523,13 @@ pub fn save_recipe_config(cfg: &RecipeConfig) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::write(path, serialize_config(cfg));
+    if std::fs::write(&path, serialize_config(cfg)).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -471,8 +644,8 @@ pub fn effective_recipe_with_magic(
             } else {
                 RecipeStep::LatexMkPdf
             };
-            result.steps = vec![lmk_step];
             result.name = format!("{} (magic)", lmk_step.label());
+            result.steps = vec![lmk_step];
         } else {
             let engine_step = match prog {
                 "lualatex" => RecipeStep::LuaLatex,
@@ -482,15 +655,15 @@ pub fn effective_recipe_with_magic(
             let mut replaced = false;
             for step in &mut result.steps {
                 if step.is_tex_engine() {
-                    *step = engine_step;
+                    *step = engine_step.clone();
                     replaced = true;
                 }
             }
             if !replaced {
-                result.steps.insert(0, engine_step);
+                result.steps.insert(0, engine_step.clone());
             }
             if result.steps.len() == 1 {
-                result.name = engine_step.label().to_string();
+                result.name = engine_step.label();
             }
         }
     }
@@ -514,18 +687,18 @@ pub fn effective_recipe_with_magic(
             if has_bib {
                 for step in &mut result.steps {
                     if matches!(step, RecipeStep::BibTex | RecipeStep::Biber) {
-                        *step = bib_step;
+                        *step = bib_step.clone();
                     }
                 }
             } else {
                 let engine = result
                     .steps
                     .iter()
-                    .copied()
                     .find(|s| s.is_tex_engine())
+                    .cloned()
                     .unwrap_or(RecipeStep::PdfLatex);
-                result.steps = vec![engine, bib_step, engine, engine];
                 result.name = format!("{} + {}", engine.label(), bib_step.label());
+                result.steps = vec![engine.clone(), bib_step, engine.clone(), engine];
             }
         }
     }
@@ -620,6 +793,101 @@ mod tests {
         assert!(cfg.remove_custom_recipe(&id));
         assert_eq!(cfg.active_recipe_id, "pdflatex");
         assert!(cfg.custom_recipes.is_empty());
+    }
+
+    #[test]
+    fn parse_custom_input_and_shell_args_handle_quotes_and_plain_names() {
+        assert_eq!(
+            RecipeStep::parse_custom_input("  retex  "),
+            Some(RecipeStep::Custom {
+                program: "retex".to_string(),
+                args: String::new(),
+            })
+        );
+        assert_eq!(
+            RecipeStep::parse_custom_input(r#"tectonic -X compile -o %outdir "%file""#),
+            Some(RecipeStep::Custom {
+                program: "tectonic".to_string(),
+                args: r#"-X compile -o %outdir "%file""#.to_string(),
+            })
+        );
+        assert_eq!(
+            split_shell_args(r#"-X "two words" -o %outdir '%file'"#),
+            vec!["-X", "two words", "-o", "%outdir", "%file"]
+        );
+        assert_eq!(RecipeStep::parse_custom_input("   "), None);
+    }
+
+    #[test]
+    fn custom_command_steps_round_trip_through_config_serialization() {
+        let mut cfg = RecipeConfig::default();
+        let id = cfg
+            .add_custom_recipe(
+                "ReTeX + Tectonic".to_string(),
+                vec![
+                    RecipeStep::Custom {
+                        program: "retex".to_string(),
+                        args: String::new(),
+                    },
+                    RecipeStep::Custom {
+                        program: "my:tool".to_string(),
+                        args: "-opt=a,b|c %outdir %file".to_string(),
+                    },
+                    RecipeStep::Biber,
+                ],
+            )
+            .expect("custom command recipe added");
+
+        let serialized = serialize_config(&cfg);
+        let parsed = parse_config(&serialized);
+        assert_eq!(parsed.active_recipe_id, id);
+        assert_eq!(parsed.custom_recipes.len(), 1);
+        assert_eq!(
+            parsed.custom_recipes[0].steps,
+            vec![
+                RecipeStep::Custom {
+                    program: "retex".to_string(),
+                    args: String::new(),
+                },
+                RecipeStep::Custom {
+                    program: "my:tool".to_string(),
+                    args: "-opt=a,b|c %outdir %file".to_string(),
+                },
+                RecipeStep::Biber,
+            ]
+        );
+    }
+
+    #[test]
+    fn custom_program_validation_and_utf8_round_trip() {
+        assert!(RecipeStep::parse_custom_input("retex").is_some());
+        assert!(RecipeStep::parse_custom_input("/usr/bin/pdflatex %file").is_some());
+        // Relative paths must be rejected so untrusted project folders cannot shadow commands.
+        assert_eq!(RecipeStep::parse_custom_input("./retex"), None);
+        assert_eq!(RecipeStep::parse_custom_input("../evil %file"), None);
+        assert_eq!(RecipeStep::parse_custom_input("sub/bin %file"), None);
+        assert_eq!(RecipeStep::from_id("cmd:..%2Fevil"), None);
+        assert_eq!(RecipeStep::from_id("cmd:foo%0Abar"), None);
+
+        // UTF-8 characters in arguments must round-trip losslessly.
+        let mut cfg = RecipeConfig::default();
+        let _id = cfg
+            .add_custom_recipe(
+                "UTF8 Test".to_string(),
+                vec![RecipeStep::Custom {
+                    program: "retex".to_string(),
+                    args: "--title=\"Tesi èàù €\" %file".to_string(),
+                }],
+            )
+            .unwrap();
+        let parsed = parse_config(&serialize_config(&cfg));
+        assert_eq!(
+            parsed.custom_recipes[0].steps[0],
+            RecipeStep::Custom {
+                program: "retex".to_string(),
+                args: "--title=\"Tesi èàù €\" %file".to_string(),
+            }
+        );
     }
 }
 

@@ -78,13 +78,11 @@ pub(crate) fn hide_console_window(_cmd: &mut Command) {
     }
 }
 
+#[cfg(target_os = "windows")]
 pub(crate) fn hide_std_console_window(_cmd: &mut std::process::Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        _cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    _cmd.creation_flags(CREATE_NO_WINDOW);
 }
 
 fn to_tex_slash_path(path: &Path) -> String {
@@ -589,8 +587,245 @@ async fn run_tex_engine_pass(
         cmd.arg("-shell-escape");
     }
     cmd.arg(tex_arg).output().await.map_err(|e| {
-        format!("Failed to start {engine} ({e}). Make sure TeX Live is in your PATH.")
+        format!("Failed to start '{engine}' ({e}). Make sure it is installed and accessible in your PATH.")
     })
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        (meta.permissions().mode() & 0o111) != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Resolves a custom executable strictly from absolute `PATH` directories (ignoring `.` / CWD
+/// entries) or accepts an explicit existing absolute executable path.
+pub(crate) fn resolve_executable_in_path(program: &str) -> Result<PathBuf, String> {
+    let prog = program.trim();
+    if !crate::recipes::is_valid_custom_program(prog) {
+        return Err(format!(
+            "Invalid executable '{program}'. Use an executable name in PATH or an absolute path."
+        ));
+    }
+
+    let p = Path::new(prog);
+    if p.is_absolute() {
+        if is_executable_file(p) {
+            return Ok(p.to_path_buf());
+        }
+        return Err(format!("Executable '{prog}' does not exist or is not executable."));
+    }
+
+    if let Some(path_env) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_env) {
+            if !dir.is_absolute() {
+                continue;
+            }
+            #[cfg(windows)]
+            {
+                if p.extension().is_some() {
+                    let cand = dir.join(prog);
+                    if is_executable_file(&cand) {
+                        return Ok(cand);
+                    }
+                } else {
+                    for ext in [".exe", ".com", ".cmd", ".bat"] {
+                        let cand = dir.join(format!("{prog}{ext}"));
+                        if is_executable_file(&cand) {
+                            return Ok(cand);
+                        }
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let cand = dir.join(prog);
+                if is_executable_file(&cand) {
+                    return Ok(cand);
+                }
+            }
+        }
+    }
+
+    Err(format!(
+        "Executable '{prog}' was not found in your PATH. Make sure it is installed and accessible."
+    ))
+}
+
+fn expand_custom_arg_token(
+    raw_tok: &str,
+    tex_arg: &str,
+    effective_stem: &str,
+    out_slash: &str,
+    dir_slash: &str,
+    shell_escape: bool,
+) -> (String, bool) {
+    let mut out = String::with_capacity(raw_tok.len());
+    let mut saw_file_or_stem = false;
+    let mut i = 0;
+
+    while i < raw_tok.len() {
+        let rest = &raw_tok[i..];
+        if let Some(after) = rest.strip_prefix("%basename") {
+            let _ = after;
+            out.push_str(effective_stem);
+            saw_file_or_stem = true;
+            i += "%basename".len();
+        } else if rest.starts_with("%file") {
+            out.push_str(tex_arg);
+            saw_file_or_stem = true;
+            i += "%file".len();
+        } else if rest.starts_with("%stem") {
+            out.push_str(effective_stem);
+            saw_file_or_stem = true;
+            i += "%stem".len();
+        } else if rest.starts_with("%outdir") {
+            out.push_str(out_slash);
+            i += "%outdir".len();
+        } else if rest.starts_with("%dir") {
+            out.push_str(dir_slash);
+            i += "%dir".len();
+        } else if rest.starts_with("%shell_escape") {
+            if shell_escape {
+                out.push_str("-shell-escape");
+            }
+            i += "%shell_escape".len();
+        } else if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    (out, saw_file_or_stem)
+}
+
+async fn run_custom_command_step(
+    program: &str,
+    args_template: &str,
+    work_dir: &Path,
+    out_dir: &Path,
+    search_dirs: &[&Path],
+    tex_arg: &str,
+    source_stem: &str,
+    job_stem: Option<&str>,
+    shell_escape: bool,
+) -> Result<std::process::Output, String> {
+    let resolved_exe = resolve_executable_in_path(program)?;
+    let resolved_str = resolved_exe.to_string_lossy().into_owned();
+    let trimmed_args = args_template.trim();
+    if trimmed_args.is_empty() {
+        return run_tex_engine_pass(
+            &resolved_str,
+            work_dir,
+            out_dir,
+            search_dirs,
+            tex_arg,
+            job_stem,
+            shell_escape,
+        )
+        .await;
+    }
+
+    let effective_stem = job_stem.unwrap_or(source_stem);
+    let out_slash = to_tex_slash_path(out_dir);
+    let dir_slash = to_tex_slash_path(work_dir);
+    let mut saw_file_or_stem = false;
+    let mut final_args = Vec::new();
+
+    for raw_tok in crate::recipes::split_shell_args(trimmed_args) {
+        if raw_tok == "%shell_escape" {
+            if shell_escape {
+                final_args.push("-shell-escape".to_string());
+            }
+            continue;
+        }
+        let (expanded, tok_has_file) = expand_custom_arg_token(
+            &raw_tok,
+            tex_arg,
+            effective_stem,
+            &out_slash,
+            &dir_slash,
+            shell_escape,
+        );
+        if tok_has_file {
+            saw_file_or_stem = true;
+        }
+        if !expanded.is_empty() {
+            final_args.push(expanded);
+        }
+    }
+
+    if !saw_file_or_stem {
+        final_args.push(tex_arg.to_string());
+    }
+
+    let pre_run_time = std::time::SystemTime::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+    let search = tex_env_search_paths(search_dirs);
+    let mut cmd = Command::new(&resolved_exe);
+    hide_console_window(&mut cmd);
+    let output = cmd
+        .current_dir(work_dir)
+        .kill_on_drop(true)
+        .env("TEXINPUTS", &search)
+        .env("BIBINPUTS", &search)
+        .env("BSTINPUTS", &search)
+        .args(&final_args)
+        .output()
+        .await
+        .map_err(|e| {
+            format!(
+                "Failed to start '{program}' ({e}). Make sure it is installed and accessible in your PATH."
+            )
+        })?;
+
+    if output.status.success() && work_dir != out_dir {
+        let sync_from_work = |src: &Path, dst: &Path| {
+            let Ok(s_meta) = std::fs::metadata(src) else {
+                return;
+            };
+            let fresh = s_meta.modified().ok().is_none_or(|m| m >= pre_run_time);
+            if !fresh {
+                return;
+            }
+            let should_copy = match std::fs::metadata(dst).and_then(|d| d.modified()) {
+                Ok(dm) => s_meta.modified().ok().is_none_or(|sm| sm >= dm),
+                Err(_) => true,
+            };
+            if should_copy {
+                let _ = std::fs::copy(src, dst);
+            }
+        };
+
+        for ext in ["pdf", "synctex.gz", "synctex", "log", "aux"] {
+            let dst = out_dir.join(format!("{effective_stem}.{ext}"));
+            let primary_src = work_dir.join(format!("{effective_stem}.{ext}"));
+            if primary_src.is_file() {
+                sync_from_work(&primary_src, &dst);
+            } else if job_stem.is_some() {
+                let fallback_src = work_dir.join(format!("{source_stem}.{ext}"));
+                if fallback_src.is_file() {
+                    sync_from_work(&fallback_src, &dst);
+                }
+            }
+        }
+    }
+
+    Ok(output)
 }
 
 async fn run_bibtex_step(
@@ -1253,7 +1488,7 @@ pub async fn compile_with_recipe(
     };
     let is_single_tex_pass = steps.len() == 1
         && matches!(
-            steps[0],
+            &steps[0],
             RecipeStep::PdfLatex | RecipeStep::LuaLatex | RecipeStep::XeLatex
         );
 
@@ -1276,7 +1511,7 @@ pub async fn compile_with_recipe(
     let mut pipeline_ok = true;
     let total_steps = steps.len();
 
-    for (idx, step) in steps.iter().copied().enumerate() {
+    for (idx, step) in steps.iter().enumerate() {
         if !log_text.is_empty() && !log_text.ends_with('\n') {
             log_text.push('\n');
         }
@@ -1476,7 +1711,7 @@ pub async fn compile_with_recipe(
             }
             RecipeStep::LuaLatex | RecipeStep::XeLatex => {
                 last_used_body_path = None;
-                let engine = if step == RecipeStep::LuaLatex {
+                let engine = if *step == RecipeStep::LuaLatex {
                     "lualatex"
                 } else {
                     "xelatex"
@@ -1704,6 +1939,61 @@ pub async fn compile_with_recipe(
                     append_tex_failure_logs(
                         &mut log_text,
                         "latexmk",
+                        raw_log.as_deref(),
+                        &stdout,
+                        &stderr,
+                        &mut diagnostics,
+                    );
+                    pipeline_ok = false;
+                    break;
+                }
+            }
+            RecipeStep::Custom { program, args } => {
+                last_used_body_path = None;
+                let rerun_if_requested =
+                    steps.len() == 1 && args.trim().is_empty();
+                let mut output = run_custom_command_step(
+                    program,
+                    args,
+                    &project_dir,
+                    &stage_dir,
+                    &search_dirs,
+                    &tex_arg,
+                    &stem,
+                    None,
+                    shell_escape,
+                )
+                .await?;
+                if rerun_if_requested && output.status.success() {
+                    if let Some(pass1_log) = read_log_lossy(&log_file).await {
+                        if log_requests_rerun(&pass1_log) {
+                            output = run_custom_command_step(
+                                program,
+                                args,
+                                &project_dir,
+                                &stage_dir,
+                                &search_dirs,
+                                &tex_arg,
+                                &stem,
+                                None,
+                                shell_escape,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if output.status.success() {
+                    if !stdout.trim().is_empty() {
+                        log_text.push_str(stdout.trim());
+                        log_text.push('\n');
+                    }
+                } else {
+                    let raw_log = read_log_lossy(&log_file).await;
+                    append_tex_failure_logs(
+                        &mut log_text,
+                        program,
                         raw_log.as_deref(),
                         &stdout,
                         &stderr,
@@ -1951,6 +2241,244 @@ fn remap_live_tex_path(path: PathBuf) -> PathBuf {
     path
 }
 
+fn is_user_tex_source(path: &Path) -> bool {
+    let raw = path.to_string_lossy().to_ascii_lowercase();
+    if raw.contains("texmf-dist") || raw.contains("texmf-texlive") || raw.contains("miktex") {
+        return false;
+    }
+    match path.extension().and_then(|e| e.to_str()) {
+        Some(ext) => matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "tex" | "ltx" | "dtx" | "rnw"
+        ),
+        None => true,
+    }
+}
+
+fn finalize_reverse_sync_path(raw_path: PathBuf, base_dir: Option<&Path>) -> PathBuf {
+    let anchored = if !raw_path.is_absolute() {
+        match base_dir {
+            Some(dir) => dir.join(&raw_path),
+            None => raw_path,
+        }
+    } else {
+        raw_path
+    };
+    let remapped = remap_live_tex_path(anchored);
+    let canon = std::fs::canonicalize(&remapped).unwrap_or(remapped);
+    remap_live_tex_path(canon)
+}
+
+fn locate_uncompressed_synctex(pdf_path: &Path, syn_dir: Option<&Path>) -> Option<PathBuf> {
+    let stem = pdf_path.file_stem()?.to_str()?;
+    let mut candidates = Vec::new();
+    if let Some(dir) = syn_dir {
+        candidates.push(dir.join(format!("{stem}.synctex")));
+    }
+    if let Some(pdf_dir) = pdf_path.parent() {
+        candidates.push(pdf_dir.join(format!("{stem}.synctex")));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn parse_synctex_coords(
+    rest: &str,
+) -> Option<(u32, usize, f64, f64, Option<(f64, Option<(f64, f64)>)>)> {
+    // Format: `<tag>,<line>:<h>,<v>[:<W>[,<H>,<D>]]`
+    let mut colon_parts = rest.splitn(3, ':');
+    let head = colon_parts.next()?;
+    let pos_str = colon_parts.next()?;
+    let size_opt = colon_parts.next();
+
+    let (tag_str, line_str) = head.split_once(',')?;
+    let tag = tag_str.trim().parse::<u32>().ok()?;
+    let line = line_str.split(',').next()?.trim().parse::<usize>().ok()?;
+
+    let (h_str, v_str) = pos_str.split_once(',')?;
+    let h = h_str.trim().parse::<f64>().ok()?;
+    let v = v_str.trim().parse::<f64>().ok()?;
+
+    let dims = if let Some(size_str) = size_opt {
+        let mut nums = size_str.split(',');
+        if let Some(w) = nums.next().and_then(|s| s.trim().parse::<f64>().ok()) {
+            let hd = match (
+                nums.next().and_then(|s| s.trim().parse::<f64>().ok()),
+                nums.next().and_then(|s| s.trim().parse::<f64>().ok()),
+            ) {
+                (Some(hh), Some(dd)) => Some((hh, dd)),
+                _ => None,
+            };
+            Some((w, hd))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    Some((tag, line.max(1), h, v, dims))
+}
+
+fn reverse_search_synctex_content(
+    synctex_text: &str,
+    target_page: usize,
+    x_pts: f32,
+    y_pts: f32,
+    base_dir: Option<&Path>,
+) -> Option<ReverseSyncResult> {
+    let mut inputs: std::collections::HashMap<u32, (PathBuf, bool)> =
+        std::collections::HashMap::new();
+    let mut mag: f64 = 1000.0;
+    let mut unit: f64 = 1.0;
+    let mut x_off: f64 = 0.0;
+    let mut y_off: f64 = 0.0;
+
+    let mut in_content = false;
+    let mut current_page: Option<usize> = None;
+
+    // Candidate tuple: (dist_bp, is_outer_vbox, area_bp2, tag, line)
+    let mut best_user: Option<(f64, bool, f64, u32, usize)> = None;
+    let mut best_any: Option<(f64, bool, f64, u32, usize)> = None;
+
+    let px = x_pts.max(0.0) as f64;
+    let py = y_pts.max(0.0) as f64;
+    let page_wanted = target_page.max(1);
+
+    for raw_line in synctex_text.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        if !in_content {
+            if line == "Content:" {
+                in_content = true;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("Input:") {
+                if let Some((tag_s, path_s)) = rest.split_once(':') {
+                    if let Ok(tag) = tag_s.trim().parse::<u32>() {
+                        let resolved = finalize_reverse_sync_path(PathBuf::from(path_s.trim()), base_dir);
+                        let is_user = is_user_tex_source(&resolved);
+                        inputs.insert(tag, (resolved, is_user));
+                    }
+                }
+            } else if let Some(v) = line.strip_prefix("Magnification:") {
+                if let Ok(m) = v.trim().parse::<f64>() {
+                    if m > 0.0 {
+                        mag = m;
+                    }
+                }
+            } else if let Some(v) = line.strip_prefix("Unit:") {
+                if let Ok(u) = v.trim().parse::<f64>() {
+                    if u > 0.0 {
+                        unit = u;
+                    }
+                }
+            } else if let Some(v) = line.strip_prefix("X Offset:") {
+                if let Ok(x) = v.trim().parse::<f64>() {
+                    x_off = x;
+                }
+            } else if let Some(v) = line.strip_prefix("Y Offset:") {
+                if let Ok(y) = v.trim().parse::<f64>() {
+                    y_off = y;
+                }
+            }
+            continue;
+        }
+
+        if let Some(page_s) = line.strip_prefix('{') {
+            if let Ok(p) = page_s.trim().parse::<usize>() {
+                current_page = Some(p);
+            }
+            continue;
+        }
+        if line.starts_with('}') {
+            if current_page == Some(page_wanted) {
+                break;
+            }
+            current_page = None;
+            continue;
+        }
+        if current_page != Some(page_wanted) {
+            continue;
+        }
+
+        let Some(first) = line.bytes().next() else {
+            continue;
+        };
+        if !matches!(first, b'(' | b'[' | b'h' | b'v' | b'x' | b'k' | b'g' | b'$') {
+            continue;
+        }
+        let Some((tag, src_line, h_raw, v_raw, dims)) = parse_synctex_coords(&line[1..]) else {
+            continue;
+        };
+        let Some((_, is_user)) = inputs.get(&tag) else {
+            continue;
+        };
+
+        let scale = unit * (mag / 1000.0) / 65781.76;
+        let h = (h_raw - x_off) * scale;
+        let v = (v_raw - y_off) * scale;
+
+        let (dist, area) = match dims {
+            Some((w_raw, Some((hh_raw, dd_raw)))) => {
+                let w = (w_raw * scale).max(0.0);
+                let hh = (hh_raw * scale).max(0.0);
+                let dd = (dd_raw * scale).max(0.0);
+                let dx = if px < h {
+                    h - px
+                } else if px > h + w {
+                    px - (h + w)
+                } else {
+                    0.0
+                };
+                let min_y = v - hh;
+                let max_y = v + dd;
+                let dy = if py < min_y {
+                    min_y - py
+                } else if py > max_y {
+                    py - max_y
+                } else {
+                    0.0
+                };
+                (dx.hypot(dy), w * (hh + dd))
+            }
+            Some((w_raw, None)) => {
+                let w = (w_raw * scale).max(0.0);
+                let dx = if px < h {
+                    h - px
+                } else if px > h + w {
+                    px - (h + w)
+                } else {
+                    0.0
+                };
+                let dy = (py - v).abs();
+                (dx.hypot(dy), w * 10.0)
+            }
+            None => ((px - h).hypot(py - v), 0.0),
+        };
+
+        let is_outer_vbox = first == b'[';
+        let cand = (dist, is_outer_vbox, area, tag, src_line);
+        let better_than = |cur: &(f64, bool, f64, u32, usize)| {
+            cand.0 + 0.01 < cur.0
+                || ((cand.0 - cur.0).abs() <= 0.01
+                    && ((cand.1 != cur.1 && !cand.1) || (cand.1 == cur.1 && cand.2 < cur.2)))
+        };
+
+        if *is_user && best_user.as_ref().is_none_or(better_than) {
+            best_user = Some(cand);
+        }
+        if best_any.as_ref().is_none_or(better_than) {
+            best_any = Some(cand);
+        }
+    }
+
+    let chosen = best_user.or(best_any)?;
+    let (file_path, _) = inputs.get(&chosen.3)?;
+    Some(ReverseSyncResult {
+        file_path: file_path.clone(),
+        line: chosen.4.max(1),
+    })
+}
+
 /// Reverse SyncTeX search: maps a clicked `(page, x_pts, y_pts)` in `pdf_path` back to
 /// the originating `.tex` file and 1-based line number.
 pub async fn synctex_reverse_search(
@@ -1968,30 +2496,60 @@ pub async fn synctex_reverse_search(
     );
 
     let (proj_opt, syn_dir_opt) = pdf_project_and_synctex_dirs(pdf_path);
-    let mut cmd = Command::new("synctex");
-    hide_console_window(&mut cmd);
-    if let Some(ref work_dir) = proj_opt {
-        cmd.current_dir(work_dir);
-    }
-    cmd.args(["edit", "-o", &spec]);
-    if let Some(ref syn_dir) = syn_dir_opt {
-        if syn_dir.is_dir() {
-            cmd.arg("-d").arg(syn_dir);
+
+    let mut cli_res: Option<ReverseSyncResult> = None;
+    for use_syn_dir in [true, false] {
+        let mut cmd = Command::new("synctex");
+        hide_console_window(&mut cmd);
+        if let Some(ref work_dir) = proj_opt {
+            cmd.current_dir(work_dir);
+        }
+        cmd.args(["edit", "-o", &spec]);
+        if use_syn_dir {
+            if let Some(ref syn_dir) = syn_dir_opt {
+                if syn_dir.is_dir() {
+                    cmd.arg("-d").arg(syn_dir);
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+        }
+        if let Ok(out) = cmd.output().await {
+            if out.status.success() {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                if let Some(mut res) = parse_synctex_edit_output(&stdout) {
+                    res.file_path =
+                        finalize_reverse_sync_path(res.file_path, proj_opt.as_deref());
+                    cli_res = Some(res);
+                    break;
+                }
+            }
         }
     }
 
-    let out = cmd.output().await.ok()?;
-    if !out.status.success() {
-        return None;
+    if let Some(ref res) = cli_res {
+        if is_user_tex_source(&res.file_path) && res.file_path.exists() {
+            return cli_res;
+        }
     }
 
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let mut res = parse_synctex_edit_output(&stdout)?;
-    if let Ok(canon) = std::fs::canonicalize(&res.file_path) {
-        res.file_path = canon;
+    // Fallback for missing `synctex` CLI or macro/formula hits resolving to `.sty`/`.cls`:
+    if let Some(syn_path) = locate_uncompressed_synctex(pdf_path, syn_dir_opt.as_deref()) {
+        if let Ok(bytes) = tokio::fs::read(&syn_path).await {
+            let text = String::from_utf8_lossy(&bytes);
+            if let Some(fb) =
+                reverse_search_synctex_content(&text, page, x_pts, y_pts, proj_opt.as_deref())
+            {
+                if is_user_tex_source(&fb.file_path) || cli_res.is_none() {
+                    return Some(fb);
+                }
+            }
+        }
     }
-    res.file_path = remap_live_tex_path(res.file_path);
-    Some(res)
+
+    cli_res
 }
 
 fn parse_synctex_edit_output(stdout: &str) -> Option<ReverseSyncResult> {
@@ -3167,16 +3725,16 @@ pub async fn compile_isolated_file(
     };
     if needs_unicode_engine {
         for s in &mut steps {
-            *s = match *s {
-                RecipeStep::PdfLatex => RecipeStep::LuaLatex,
-                RecipeStep::LatexMkPdf => RecipeStep::LatexMkLua,
-                other => other,
-            };
+            match s {
+                RecipeStep::PdfLatex => *s = RecipeStep::LuaLatex,
+                RecipeStep::LatexMkPdf => *s = RecipeStep::LatexMkLua,
+                _ => {}
+            }
         }
     }
     let is_single_tex_pass = steps.len() == 1
         && matches!(
-            steps[0],
+            &steps[0],
             RecipeStep::PdfLatex | RecipeStep::LuaLatex | RecipeStep::XeLatex
         );
 
@@ -3224,7 +3782,7 @@ pub async fn compile_isolated_file(
     let mut pipeline_ok = true;
     let total_steps = steps.len();
 
-    for (idx, step) in steps.iter().copied().enumerate() {
+    for (idx, step) in steps.iter().enumerate() {
         log_text.push_str(&format!(
             "=== [{}/{}] {} ===\n",
             idx + 1,
@@ -3428,6 +3986,60 @@ pub async fn compile_isolated_file(
                     append_tex_failure_logs(
                         &mut log_text,
                         "latexmk",
+                        raw_log.as_deref(),
+                        &stdout,
+                        &stderr,
+                        &mut diagnostics,
+                    );
+                    pipeline_ok = false;
+                    break;
+                }
+            }
+            RecipeStep::Custom { program, args } => {
+                let rerun_if_requested =
+                    steps.len() == 1 && args.trim().is_empty();
+                let mut output = run_custom_command_step(
+                    program,
+                    args,
+                    &work_dir,
+                    &iso_dir,
+                    &search_dirs,
+                    &iso_tex_arg,
+                    stem,
+                    Some(&iso_stem),
+                    shell_escape,
+                )
+                .await?;
+                if rerun_if_requested && output.status.success() {
+                    if let Some(pass1_log) = read_log_lossy(&log_file).await {
+                        if log_requests_rerun(&pass1_log) {
+                            output = run_custom_command_step(
+                                program,
+                                args,
+                                &work_dir,
+                                &iso_dir,
+                                &search_dirs,
+                                &iso_tex_arg,
+                                stem,
+                                Some(&iso_stem),
+                                shell_escape,
+                            )
+                            .await?;
+                        }
+                    }
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if output.status.success() {
+                    if !stdout.trim().is_empty() {
+                        log_text.push_str(stdout.trim());
+                        log_text.push('\n');
+                    }
+                } else {
+                    let raw_log = read_log_lossy(&log_file).await;
+                    append_tex_failure_logs(
+                        &mut log_text,
+                        program,
                         raw_log.as_deref(),
                         &stdout,
                         &stderr,
@@ -4069,6 +4681,148 @@ SyncTeX result end
         assert!(dir.join("output").join("pdf").join("lua_doc.pdf").exists());
         assert!(dir.join("output").join("log").join("lua_doc.log").exists());
         assert!(!dir.join("lua_doc.log").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compiles_with_custom_path_executable_recipe() {
+        let dir = std::env::temp_dir().join("feathertex_custom_cmd_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let tex = dir.join("custom_doc.tex");
+        std::fs::write(
+            &tex,
+            "\\documentclass{article}\n\\begin{document}\nCustom PATH step test!\n\\end{document}\n",
+        )
+        .unwrap();
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+
+        // 1. Plain executable name (auto TeX flags)
+        let plain_recipe = CompileRecipe {
+            id: "custom_plain".to_string(),
+            name: "Plain PATH".to_string(),
+            steps: vec![RecipeStep::Custom {
+                program: "pdflatex".to_string(),
+                args: String::new(),
+            }],
+            builtin: false,
+        };
+        let res_plain = rt
+            .block_on(compile_with_recipe(
+                tex.clone(),
+                None,
+                plain_recipe,
+                false,
+                3,
+                1,
+                500,
+            ))
+            .expect("plain custom recipe result");
+        assert!(
+            res_plain.success,
+            "expected plain custom recipe success, log:\n{}",
+            res_plain.log
+        );
+        assert!(dir.join("output").join("pdf").join("custom_doc.pdf").exists());
+
+        // 2. Explicit custom arguments with %outdir and %file placeholders
+        let args_recipe = CompileRecipe {
+            id: "custom_args".to_string(),
+            name: "Explicit args PATH".to_string(),
+            steps: vec![RecipeStep::Custom {
+                program: "pdflatex".to_string(),
+                args: "-interaction=batchmode -output-directory=%outdir %file".to_string(),
+            }],
+            builtin: false,
+        };
+        let res_args = rt
+            .block_on(compile_with_recipe(
+                tex,
+                None,
+                args_recipe,
+                false,
+                3,
+                1,
+                500,
+            ))
+            .expect("args custom recipe result");
+        assert!(
+            res_args.success,
+            "expected args custom recipe success, log:\n{}",
+            res_args.log
+        );
+        assert!(dir.join("output").join("pdf").join("custom_doc.pdf").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolves_path_executables_safely_and_expands_tokens_single_pass() {
+        assert!(resolve_executable_in_path("./retex").is_err());
+        assert!(resolve_executable_in_path("../retex").is_err());
+        assert!(resolve_executable_in_path("definitely_nonexistent_tex_bin_xyz").is_err());
+
+        // Single-pass expansion must not re-expand placeholders inside substituted values.
+        let (expanded, saw_file) = expand_custom_arg_token(
+            "--out=%outdir/%stem.pdf",
+            "/tmp/%stem/main.tex",
+            "doc",
+            "/tmp/%dir/out",
+            "/tmp/work",
+            false,
+        );
+        assert!(saw_file);
+        assert_eq!(expanded, "--out=/tmp/%dir/out/doc.pdf");
+    }
+
+    #[test]
+    fn reverse_search_synctex_fallback_maps_formula_and_skips_sty_files() {
+        let dir = std::env::temp_dir().join("feathertex_rev_sync_formula_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let tex = dir.join("formula.tex");
+        std::fs::write(
+            &tex,
+            "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\nIntro paragraph.\n\n\\begin{equation}\n  E = mc^2 + \\int_0^1 x\\,dx\n\\end{equation}\n\nConclusion.\n\\end{document}\n",
+        )
+        .unwrap();
+
+        let recipe = crate::recipes::builtin_recipes()
+            .into_iter()
+            .find(|r| r.id == "pdflatex")
+            .unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let res = rt
+            .block_on(compile_with_recipe(tex.clone(), None, recipe, false, 7, 1, 500))
+            .expect("compile formula result");
+        assert!(res.success, "expected formula compile success");
+
+        let pdf = res.pdf_path.expect("pdf path");
+        let syn_path = dir.join("output").join("synctex").join("formula.synctex");
+        assert!(syn_path.is_file(), "expected uncompressed synctex file");
+
+        let syn_text = std::fs::read_to_string(&syn_path).unwrap();
+        // Verify pure-Rust fallback skips system .sty inputs and maps near equation vertical coordinate (~165bp).
+        let fb = reverse_search_synctex_content(&syn_text, 1, 295.0, 165.0, Some(&dir))
+            .expect("fallback reverse sync result");
+        let canon_tex = std::fs::canonicalize(&tex).unwrap_or(tex.clone());
+        assert_eq!(fb.file_path, canon_tex);
+        assert!(
+            (5..=9).contains(&fb.line),
+            "expected line near equation (5..=9), got {}",
+            fb.line
+        );
+
+        // Verify full async synctex_reverse_search resolves to exact canonical user `.tex`.
+        let rev = rt
+            .block_on(synctex_reverse_search(&pdf, 1, 295.0, 165.0))
+            .expect("async synctex_reverse_search");
+        assert_eq!(rev.file_path, canon_tex);
+        assert!(rev.line >= 5 && rev.line <= 9);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

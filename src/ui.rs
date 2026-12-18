@@ -226,6 +226,8 @@ pub fn wrapped_line_visual_rows(line: &str, tab_size: usize, max_cols: usize) ->
     cursor_wrapped_pos(line, line.len(), tab_size, max_cols).0 + 1
 }
 
+const COSMIC_LITERAL_TAB_COLS: usize = 8;
+
 pub fn visual_row_for_line(
     doc: &crate::document::Document,
     target_line: usize,
@@ -235,11 +237,10 @@ pub fn visual_row_for_line(
     if !word_wrap {
         return target_line.min(doc.line_count());
     }
-    let tab_size = doc.tab_size;
     let limit = target_line.min(doc.line_count());
     let mut row = 0usize;
     for line in doc.content.lines().take(limit) {
-        row += wrapped_line_visual_rows(&line, tab_size, max_cols);
+        row += wrapped_line_visual_rows(&line, COSMIC_LITERAL_TAB_COLS, max_cols);
     }
     row
 }
@@ -252,10 +253,9 @@ pub fn total_visual_rows(
     if !word_wrap {
         return doc.line_count();
     }
-    let tab_size = doc.tab_size;
     doc.content
         .lines()
-        .map(|line| wrapped_line_visual_rows(&line, tab_size, max_cols))
+        .map(|line| wrapped_line_visual_rows(&line, COSMIC_LITERAL_TAB_COLS, max_cols))
         .sum::<usize>()
         .max(1)
 }
@@ -289,6 +289,34 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Screen::Welcome => view_welcome(app),
         Screen::Editor => view_editor(app),
     }
+}
+
+fn truncate_right(s: &str, max_chars: usize) -> String {
+    let count = s.chars().count();
+    if count <= max_chars || max_chars <= 1 {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max_chars - 1).collect();
+    out.push('…');
+    out
+}
+
+fn truncate_left_path(raw: &str, max_chars: usize) -> String {
+    let display = if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        if !home.is_empty() && raw.starts_with(&home) {
+            format!("~{}", &raw[home.len()..])
+        } else {
+            raw.to_string()
+        }
+    } else {
+        raw.to_string()
+    };
+    let count = display.chars().count();
+    if count <= max_chars || max_chars <= 1 {
+        return display;
+    }
+    let tail: String = display.chars().skip(count - (max_chars - 1)).collect();
+    format!("…{tail}")
 }
 
 fn view_welcome(app: &App) -> Element<'_, Message> {
@@ -424,18 +452,23 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
     .align_x(Alignment::Center);
 
     if !app.recent_files.is_empty() {
-        let mut recent_col = Column::new().spacing(4).width(Length::Fill);
+        let mut recent_col = Column::new()
+            .spacing(4)
+            .width(Length::Fill)
+            .padding(Padding {
+                top: 0.0,
+                right: 12.0,
+                bottom: 0.0,
+                left: 0.0,
+            });
         for path in &app.recent_files {
-            let file_name = path
+            let raw_name = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("document.tex")
-                .to_string();
-            let dir_str = path
-                .parent()
-                .and_then(|p| p.to_str())
-                .unwrap_or("")
-                .to_string();
+                .unwrap_or("document.tex");
+            let raw_dir = path.parent().and_then(|p| p.to_str()).unwrap_or("");
+            let file_name = truncate_right(raw_name, 26);
+            let dir_str = truncate_left_path(raw_dir, 28);
 
             let open_btn = button(
                 row![
@@ -446,26 +479,40 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
                     text(file_name)
                         .font(theme::ui_font_semibold())
                         .size(13)
+                        .wrapping(text::Wrapping::None)
                         .color(pal.text_primary),
                     horizontal_space(),
-                    text(dir_str).size(11).color(pal.text_faint),
+                    text(dir_str)
+                        .size(11)
+                        .wrapping(text::Wrapping::None)
+                        .color(pal.text_faint),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .padding([7, 10]),
+                .padding([6, 10]),
             )
             .width(Length::Fill)
+            .clip(true)
             .style(theme::ghost_button)
             .on_press(Message::OpenRecent(path.clone()));
 
-            let remove_btn = button(text("×").size(12).color(pal.text_faint))
-                .padding([7, 8])
-                .style(theme::ghost_button)
-                .on_press(Message::RemoveRecent(path.clone()));
+            let remove_btn = button(
+                text("×")
+                    .size(13)
+                    .color(pal.text_faint)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fixed(26.0))
+            .height(Length::Fixed(28.0))
+            .padding(0)
+            .style(theme::ghost_button)
+            .on_press(Message::RemoveRecent(path.clone()));
 
             recent_col = recent_col.push(
                 row![open_btn, remove_btn]
                     .spacing(4)
+                    .width(Length::Fill)
                     .align_y(Alignment::Center),
             );
         }
@@ -487,12 +534,22 @@ fn view_welcome(app: &App) -> Element<'_, Message> {
                             .on_press(Message::ClearRecent),
                     ]
                     .width(Length::Fill)
+                    .padding(Padding {
+                        top: 0.0,
+                        right: 12.0,
+                        bottom: 0.0,
+                        left: 0.0,
+                    })
                     .align_y(Alignment::Center),
-                    scrollable(recent_col)
-                        .direction(scrollable::Direction::Vertical(thin_scrollbar()))
-                        .style(theme::custom_scrollable)
-                        .width(Length::Fill)
-                        .height(Length::Shrink),
+                    container(
+                        scrollable(recent_col)
+                            .direction(scrollable::Direction::Vertical(thin_scrollbar()))
+                            .style(theme::custom_scrollable)
+                            .width(Length::Fill)
+                            .height(Length::Shrink),
+                    )
+                    .max_height(210.0)
+                    .width(Length::Fill),
                 ]
                 .spacing(8)
                 .width(Length::Fill)
@@ -1595,11 +1652,13 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
                 .join(" → ")
         };
 
-        let can_save =
-            !app.new_recipe_name.trim().is_empty() && !app.new_recipe_steps.is_empty();
+        let can_save = !app.new_recipe_name.trim().is_empty()
+            && (!app.new_recipe_steps.is_empty()
+                || RecipeStep::parse_custom_input(&app.new_recipe_custom_cmd).is_some());
 
         let step_btn = |step: RecipeStep| {
-            button(text(format!("+ {}", step.short_label())).size(11))
+            let label = format!("+ {}", step.short_label());
+            button(text(label).size(11))
                 .padding([4, 7])
                 .style(theme::symbol_button)
                 .on_press(Message::NewRecipeAddStep(step))
@@ -1661,6 +1720,27 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
                     ]
                     .spacing(4)
                     .align_y(Alignment::Center),
+                    horizontal_rule(1).style(theme::subtle_rule),
+                    row![
+                        text_input(
+                            "PATH compiler/cmd (e.g. retex, xetex, tectonic -o %outdir %file)",
+                            &app.new_recipe_custom_cmd
+                        )
+                        .on_input(Message::NewRecipeCustomCmdChanged)
+                        .on_submit(Message::NewRecipeAddCustomStep)
+                        .size(11)
+                        .padding([5, 7])
+                        .width(Length::Fill),
+                        button(text("+ Add").size(11))
+                            .padding([5, 8])
+                            .style(theme::symbol_button)
+                            .on_press(Message::NewRecipeAddCustomStep),
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                    text("Executable in PATH (e.g. retex, xetex) or args with %file %outdir %stem")
+                        .size(10)
+                        .color(pal.text_faint),
                     row![horizontal_space(), save_btn],
                 ]
                 .spacing(6),
@@ -1672,8 +1752,8 @@ fn view_recipe_menu_overlay(app: &App) -> Element<'_, Message> {
     }
 
     let menu_card = container(content.padding(10))
-        .width(Length::Fixed(356.0))
-        .max_height(560.0)
+        .width(Length::Fixed(392.0))
+        .max_height(640.0)
         .style(theme::popup_box);
 
     let dismiss_backdrop = mouse_area(Space::new(Length::Fill, Length::Fill))
@@ -1801,7 +1881,7 @@ fn view_editor_canvas(app: &App) -> Element<'_, Message> {
         let mut entries = Vec::new();
         let mut row_cursor = 0usize;
         for (idx, line_txt) in tab.doc.content.lines().enumerate() {
-            let span = wrapped_line_visual_rows(&line_txt, app.tab_size, wrap_cols);
+            let span = wrapped_line_visual_rows(&line_txt, COSMIC_LITERAL_TAB_COLS, wrap_cols);
             let row_end = row_cursor + span;
             if row_end > first_vis_row_target && row_cursor < last_vis_row_target {
                 entries.push((idx, row_cursor, span));
@@ -2976,32 +3056,36 @@ impl<'a, Message> Widget<Message, Theme, iced::Renderer> for PdfPageArea<'a, Mes
         let bounds = layout.bounds();
         match &event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                if let Some(local) = cursor.position_in(bounds) {
-                    let x_ratio = (local.x / bounds.width.max(1.0)).clamp(0.0, 1.0);
-                    let y_ratio = (local.y / bounds.height.max(1.0)).clamp(0.0, 1.0);
-                    shell.publish((self.on_left_click)(self.page_number, x_ratio, y_ratio));
-                    return event::Status::Captured;
+                if cursor.is_over(*viewport) {
+                    if let Some(local) = cursor.position_in(bounds) {
+                        let x_ratio = (local.x / bounds.width.max(1.0)).clamp(0.0, 1.0);
+                        let y_ratio = (local.y / bounds.height.max(1.0)).clamp(0.0, 1.0);
+                        shell.publish((self.on_left_click)(self.page_number, x_ratio, y_ratio));
+                        return event::Status::Captured;
+                    }
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
-                if let (Some(local), Some(scrolled_pos)) =
-                    (cursor.position_in(bounds), cursor.position())
-                {
-                    let x_ratio = (local.x / bounds.width.max(1.0)).clamp(0.0, 1.0);
-                    let y_ratio = (local.y / bounds.height.max(1.0)).clamp(0.0, 1.0);
-                    // `Scrollable` translates `cursor` into content space by `+scroll_offset`;
-                    // subtract it to recover exact window coordinates for the popup menu.
-                    let window_pos = Point::new(
-                        scrolled_pos.x - self.scroll_offset.x,
-                        scrolled_pos.y - self.scroll_offset.y,
-                    );
-                    shell.publish((self.on_right_click)(
-                        self.page_number,
-                        x_ratio,
-                        y_ratio,
-                        window_pos,
-                    ));
-                    return event::Status::Captured;
+                if cursor.is_over(*viewport) {
+                    if let (Some(local), Some(scrolled_pos)) =
+                        (cursor.position_in(bounds), cursor.position())
+                    {
+                        let x_ratio = (local.x / bounds.width.max(1.0)).clamp(0.0, 1.0);
+                        let y_ratio = (local.y / bounds.height.max(1.0)).clamp(0.0, 1.0);
+                        // `Scrollable` translates `cursor` into content space by `+scroll_offset`;
+                        // subtract it to recover exact window coordinates for the popup menu.
+                        let window_pos = Point::new(
+                            scrolled_pos.x - self.scroll_offset.x,
+                            scrolled_pos.y - self.scroll_offset.y,
+                        );
+                        shell.publish((self.on_right_click)(
+                            self.page_number,
+                            x_ratio,
+                            y_ratio,
+                            window_pos,
+                        ));
+                        return event::Status::Captured;
+                    }
                 }
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if self.magnifier_enabled => {

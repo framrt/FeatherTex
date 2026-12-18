@@ -1286,7 +1286,289 @@ fn is_dir_writable(dir: &Path) -> bool {
     }
 }
 
-pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WindowsPendingUpdate {
+    InnoSetup {
+        setup_path: PathBuf,
+        target_exe: PathBuf,
+    },
+    PortableExe {
+        staged_exe: PathBuf,
+        target_exe: PathBuf,
+        stage_dir: PathBuf,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledUpdate {
+    pub version: String,
+    pub windows_pending: Option<WindowsPendingUpdate>,
+}
+
+/// Strips Linux's `" (deleted)"` suffix added by `/proc/self/exe` after an in-place binary swap.
+pub fn strip_deleted_exe_suffix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(stripped) = raw.strip_suffix(" (deleted)") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand`.
+#[cfg(any(target_os = "windows", test))]
+pub fn encode_powershell_utf16le_base64(script: &str) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i];
+        let b1 = if i + 1 < bytes.len() { bytes[i + 1] } else { 0 };
+        let b2 = if i + 2 < bytes.len() { bytes[i + 2] } else { 0 };
+        let n = ((b0 as u32) << 16) | ((b1 as u32) << 8) | (b2 as u32);
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if i + 1 < bytes.len() {
+            TABLE[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < bytes.len() {
+            TABLE[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    out
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn ps_single_quote(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
+/// Builds a PowerShell script that waits for `parent_pid` to exit, finishes swapping/installing
+/// the pending Windows update, and relaunches `target_exe`.
+#[cfg(any(target_os = "windows", test))]
+pub fn build_windows_update_script(
+    parent_pid: u32,
+    pending: &WindowsPendingUpdate,
+    open_paths: &[PathBuf],
+) -> String {
+    let mut script = format!(
+        "Wait-Process -Id {parent_pid} -Timeout 20 -ErrorAction SilentlyContinue\nStart-Sleep -Milliseconds 400\n"
+    );
+
+    let target_exe = match pending {
+        WindowsPendingUpdate::InnoSetup {
+            setup_path,
+            target_exe,
+        } => {
+            let setup_str = ps_single_quote(&setup_path.to_string_lossy());
+            script.push_str(&format!(
+                "Unblock-File -LiteralPath '{setup_str}' -ErrorAction SilentlyContinue\n\
+                 Start-Process -FilePath '{setup_str}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait\n\
+                 Remove-Item -LiteralPath '{setup_str}' -Force -ErrorAction SilentlyContinue\n"
+            ));
+            target_exe
+        }
+        WindowsPendingUpdate::PortableExe {
+            staged_exe,
+            target_exe,
+            stage_dir,
+        } => {
+            let staged_str = ps_single_quote(&staged_exe.to_string_lossy());
+            let target_str = ps_single_quote(&target_exe.to_string_lossy());
+            let stage_str = ps_single_quote(&stage_dir.to_string_lossy());
+            script.push_str(&format!(
+                "for ($i = 0; $i -lt 15; $i++) {{\n\
+                   try {{\n\
+                     Copy-Item -LiteralPath '{staged_str}' -Destination '{target_str}' -Force -ErrorAction Stop\n\
+                     break\n\
+                   }} catch {{\n\
+                     Start-Sleep -Milliseconds 400\n\
+                   }}\n\
+                 }}\n\
+                 Unblock-File -LiteralPath '{target_str}' -ErrorAction SilentlyContinue\n\
+                 Remove-Item -LiteralPath '{stage_str}' -Recurse -Force -ErrorAction SilentlyContinue\n"
+            ));
+            target_exe
+        }
+    };
+
+    let target_str = ps_single_quote(&target_exe.to_string_lossy());
+    let work_dir_str = target_exe
+        .parent()
+        .map(|p| ps_single_quote(&p.to_string_lossy()))
+        .unwrap_or_default();
+
+    if open_paths.is_empty() {
+        if work_dir_str.is_empty() {
+            script.push_str(&format!("Start-Process -FilePath '{target_str}'\n"));
+        } else {
+            script.push_str(&format!(
+                "Start-Process -FilePath '{target_str}' -WorkingDirectory '{work_dir_str}'\n"
+            ));
+        }
+    } else {
+        let arg_items = open_paths
+            .iter()
+            .map(|p| format!("'{}'", ps_single_quote(&p.to_string_lossy())))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if work_dir_str.is_empty() {
+            script.push_str(&format!(
+                "Start-Process -FilePath '{target_str}' -ArgumentList @({arg_items})\n"
+            ));
+        } else {
+            script.push_str(&format!(
+                "Start-Process -FilePath '{target_str}' -WorkingDirectory '{work_dir_str}' -ArgumentList @({arg_items})\n"
+            ));
+        }
+    }
+
+    script
+}
+
+pub fn resolve_relaunch_exe(startup_exe: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = startup_exe {
+        let cleaned = strip_deleted_exe_suffix(p);
+        if cleaned.is_file() {
+            return Some(cleaned);
+        }
+    }
+    if let Ok(cur) = std::env::current_exe() {
+        let cleaned = strip_deleted_exe_suffix(&cur);
+        if cleaned.is_file() {
+            return Some(cleaned);
+        }
+    }
+    if let Some(arg0) = std::env::args_os().next() {
+        let p = PathBuf::from(&arg0);
+        if p.is_file() {
+            return Some(p);
+        }
+        if let Some(name) = arg0.to_str() {
+            if let Ok(resolved) = crate::compiler::resolve_executable_in_path(name) {
+                return Some(resolved);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let sys_bin = PathBuf::from("/usr/bin/feathertex");
+        if sys_bin.is_file() {
+            return Some(sys_bin);
+        }
+    }
+    None
+}
+
+/// Spawns a fresh detached instance of FeatherTex across Linux, macOS, and Windows.
+pub fn relaunch_after_restart(
+    startup_exe: Option<&Path>,
+    open_paths: &[PathBuf],
+    windows_pending: Option<&WindowsPendingUpdate>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+        if let Some(pending) = windows_pending {
+            let ps_exe = std::env::var_os("SystemRoot")
+                .map(|root| {
+                    PathBuf::from(root)
+                        .join("System32")
+                        .join("WindowsPowerShell")
+                        .join("v1.0")
+                        .join("powershell.exe")
+                })
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from("powershell.exe"));
+
+            let script = build_windows_update_script(std::process::id(), pending, open_paths);
+            let encoded = encode_powershell_utf16le_base64(&script);
+
+            let mut cmd = std::process::Command::new(ps_exe);
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-EncodedCommand",
+                &encoded,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+
+            cmd.spawn()
+                .map_err(|e| format!("Failed to relaunch updated application: {e}"))?;
+            return Ok(());
+        }
+
+        let exe = resolve_relaunch_exe(startup_exe)
+            .ok_or_else(|| "Could not locate feathertex.exe for restart.".to_string())?;
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(open_paths)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NEW_PROCESS_GROUP);
+        if let Some(dir) = exe.parent() {
+            cmd.current_dir(dir);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Failed to restart FeatherTex: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let _ = windows_pending;
+        let exe = resolve_relaunch_exe(startup_exe)
+            .ok_or_else(|| "Could not locate updated FeatherTex executable for restart.".to_string())?;
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(open_paths)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+        if let Some(dir) = exe.parent() {
+            cmd.current_dir(dir);
+        }
+        cmd.spawn()
+            .map_err(|e| format!("Failed to restart FeatherTex ({e})."))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        let _ = windows_pending;
+        let exe = resolve_relaunch_exe(startup_exe)
+            .ok_or_else(|| "Could not locate FeatherTex executable for restart.".to_string())?;
+        std::process::Command::new(&exe)
+            .args(open_paths)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Failed to restart FeatherTex ({e})."))?;
+        Ok(())
+    }
+}
+
+pub async fn install_update(info: UpdateInfo) -> Result<InstalledUpdate, String> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1320,7 +1602,10 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
                     let msg = String::from_utf8_lossy(&out.stderr);
                     return Err(format!(".deb installation canceled or failed: {}", msg.trim()));
                 }
-                return Ok(info.version);
+                return Ok(InstalledUpdate {
+                    version: info.version,
+                    windows_pending: None,
+                });
             }
         }
 
@@ -1375,7 +1660,10 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             );
         }
 
-        Ok(info.version)
+        Ok(InstalledUpdate {
+            version: info.version,
+            windows_pending: None,
+        })
     }
 
     #[cfg(target_os = "windows")]
@@ -1397,24 +1685,13 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             if let Some(setup_url) = info.win_setup_url.as_deref() {
                 let setup_path = stage_dir.join("feathertex-setup.exe");
                 download_https_to_file(setup_url, &setup_path).await?;
-                let setup_str = setup_path.display().to_string().replace('\'', "''");
-                let cur_exe_str = current_exe.display().to_string().replace('\'', "''");
-                let install_script = format!(
-                    "Start-Sleep -Seconds 2; Unblock-File -LiteralPath '{setup_str}' -ErrorAction SilentlyContinue; Start-Process -FilePath '{setup_str}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait; Remove-Item -LiteralPath '{setup_str}' -Force -ErrorAction SilentlyContinue; Start-Process -FilePath '{cur_exe_str}'"
-                );
-                let mut setup_cmd = std::process::Command::new("powershell");
-                crate::compiler::hide_std_console_window(&mut setup_cmd);
-                setup_cmd
-                    .args([
-                        "-NoProfile",
-                        "-WindowStyle",
-                        "Hidden",
-                        "-Command",
-                        &install_script,
-                    ])
-                    .spawn()
-                    .map_err(|e| format!("Failed to launch update installer: {e}"))?;
-                return Ok(info.version);
+                return Ok(InstalledUpdate {
+                    version: info.version,
+                    windows_pending: Some(WindowsPendingUpdate::InnoSetup {
+                        setup_path,
+                        target_exe: current_exe,
+                    }),
+                });
             }
         }
 
@@ -1447,26 +1724,14 @@ pub async fn install_update(info: UpdateInfo) -> Result<String, String> {
             return Err("feathertex.exe not found in ZIP archive.".to_string());
         }
 
-        // Schedule replacement + relaunch after process exits
-        let new_exe_str = new_exe.display().to_string().replace('\'', "''");
-        let cur_exe_str = current_exe.display().to_string().replace('\'', "''");
-        let swap_script = format!(
-            "Start-Sleep -Seconds 2; Move-Item -LiteralPath '{new_exe_str}' -Destination '{cur_exe_str}' -Force; Unblock-File -LiteralPath '{cur_exe_str}' -ErrorAction SilentlyContinue; Start-Process -FilePath '{cur_exe_str}'"
-        );
-        let mut swap_cmd = std::process::Command::new("powershell");
-        crate::compiler::hide_std_console_window(&mut swap_cmd);
-        swap_cmd
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                &swap_script,
-            ])
-            .spawn()
-            .map_err(|e| format!("Failed to launch update installer: {e}"))?;
-
-        Ok(info.version)
+        Ok(InstalledUpdate {
+            version: info.version,
+            windows_pending: Some(WindowsPendingUpdate::PortableExe {
+                staged_exe: new_exe,
+                target_exe: current_exe,
+                stage_dir,
+            }),
+        })
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
@@ -1585,6 +1850,43 @@ It doesn't fail when we’re testing Banach's theorem or Un'ipotesi in l’insie
         assert!(bin.unwrap().ends_with("feathertex-linux-x86_64"));
         assert!(win_zip.unwrap().ends_with(".zip"));
         assert!(win_setup.unwrap().ends_with("-setup.exe"));
+    }
+
+    #[test]
+    fn restart_helpers_strip_deleted_suffix_and_encode_powershell_scripts() {
+        assert_eq!(
+            strip_deleted_exe_suffix(Path::new("/usr/bin/feathertex (deleted)")),
+            PathBuf::from("/usr/bin/feathertex")
+        );
+        assert_eq!(
+            strip_deleted_exe_suffix(Path::new("/usr/bin/feathertex")),
+            PathBuf::from("/usr/bin/feathertex")
+        );
+        assert_eq!(encode_powershell_utf16le_base64("hi"), "aABpAA==");
+
+        let inno_script = build_windows_update_script(
+            4242,
+            &WindowsPendingUpdate::InnoSetup {
+                setup_path: PathBuf::from(r"C:\Temp\setup.exe"),
+                target_exe: PathBuf::from(r"C:\Apps\FeatherTex\feathertex.exe"),
+            },
+            &[PathBuf::from(r"C:\Docs\O'Reilly\main.tex")],
+        );
+        assert!(inno_script.contains("Wait-Process -Id 4242"));
+        assert!(inno_script.contains("/VERYSILENT"));
+        assert!(inno_script.contains("O''Reilly\\main.tex"));
+
+        let portable_script = build_windows_update_script(
+            999,
+            &WindowsPendingUpdate::PortableExe {
+                staged_exe: PathBuf::from(r"D:\Temp\feathertex.exe"),
+                target_exe: PathBuf::from(r"C:\Apps\feathertex.exe"),
+                stage_dir: PathBuf::from(r"D:\Temp\stage"),
+            },
+            &[],
+        );
+        assert!(portable_script.contains("Copy-Item -LiteralPath"));
+        assert!(portable_script.contains("Start-Process -FilePath 'C:\\Apps\\feathertex.exe'"));
     }
 }
 

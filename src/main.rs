@@ -29,7 +29,10 @@ use project::{
     BibEntry, CompletionContext, FolderSearchHit, LabelEntry, OutlineFilter, OutlineItem,
     SearchOptions, SuggestionItem, TextMatch,
 };
-use quality::{LintWarning, SpellCheckOutcome, UpdateInfo, WordCountStats};
+use quality::{
+    InstalledUpdate, LintWarning, SpellCheckOutcome, UpdateInfo, WindowsPendingUpdate,
+    WordCountStats,
+};
 use recipes::{RecipeConfig, RecipeStep};
 use settings::UserSettings;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -76,7 +79,12 @@ fn collect_cli_file_args() -> Vec<PathBuf> {
     paths
 }
 
+static STARTUP_EXE_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 pub fn main() -> iced::Result {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = STARTUP_EXE_PATH.set(quality::strip_deleted_exe_suffix(&exe));
+    }
     let cli_paths = collect_cli_file_args();
     if !cli_paths.is_empty() && instance::try_forward_to_running_instance(&cli_paths) {
         return Ok(());
@@ -221,6 +229,7 @@ pub struct App {
     pub show_new_recipe_builder: bool,
     pub new_recipe_name: String,
     pub new_recipe_steps: Vec<RecipeStep>,
+    pub new_recipe_custom_cmd: String,
     pub status: String,
     pub is_compiling: bool,
     pub live_compile: bool,
@@ -316,6 +325,7 @@ pub struct App {
     pub pdf_magnifier_enabled: bool,
     pub pdf_magnifier_hover: Option<PdfMagnifierHover>,
     pub update_installed_version: Option<String>,
+    pending_windows_update: Option<WindowsPendingUpdate>,
     spell_rev: u64,
     spell_unavailable_lang: Option<String>,
     spell_task_handle: Option<iced::task::Handle>,
@@ -338,6 +348,7 @@ impl Default for App {
             show_new_recipe_builder: false,
             new_recipe_name: String::new(),
             new_recipe_steps: Vec::new(),
+            new_recipe_custom_cmd: String::new(),
             status: "Ready".to_string(),
             is_compiling: false,
             live_compile: !cfg!(target_os = "windows"),
@@ -433,6 +444,7 @@ impl Default for App {
             pdf_magnifier_enabled: false,
             pdf_magnifier_hover: None,
             update_installed_version: None,
+            pending_windows_update: None,
             spell_rev: 0,
             spell_unavailable_lang: None,
             spell_task_handle: None,
@@ -457,6 +469,8 @@ pub enum Message {
     ToggleNewRecipeBuilder,
     NewRecipeNameChanged(String),
     NewRecipeAddStep(RecipeStep),
+    NewRecipeCustomCmdChanged(String),
+    NewRecipeAddCustomStep,
     NewRecipePopStep,
     NewRecipeClearSteps,
     SaveCustomRecipe,
@@ -627,7 +641,7 @@ pub enum Message {
     OpenAuthorProfile,
     UpdateCheckFinished(Option<UpdateInfo>),
     InstallUpdate,
-    UpdateInstalled(Result<String, String>),
+    UpdateInstalled(Result<InstalledUpdate, String>),
     RestartApp,
     DismissUpdateBanner,
     SavePdfAs,
@@ -1115,8 +1129,10 @@ impl App {
 
                 if select_nearest {
                     let m = self.find_matches[idx].clone();
-                    let line_0 = self.tab_mut().doc.select_byte_range(m.start_byte, m.end_byte);
-                    return self.ensure_line_visible(line_0);
+                    let (line_0, exact_vis_row) =
+                        self.tab_mut().doc.select_byte_range(m.start_byte, m.end_byte);
+                    self.tab_mut().sync_highlight_line = Some(line_0);
+                    return self.scroll_editor_to_line_centered(line_0, Some(exact_vis_row));
                 }
                 Task::none()
             }
@@ -1156,8 +1172,10 @@ impl App {
         };
         self.find_active_idx = Some(next_idx);
         let m = self.find_matches[next_idx].clone();
-        let line_0 = self.tab_mut().doc.select_byte_range(m.start_byte, m.end_byte);
-        self.ensure_line_visible(line_0)
+        let (line_0, exact_vis_row) =
+            self.tab_mut().doc.select_byte_range(m.start_byte, m.end_byte);
+        self.tab_mut().sync_highlight_line = Some(line_0);
+        self.scroll_editor_to_line_centered(line_0, Some(exact_vis_row))
     }
 
     pub fn can_use_fast_live_pdflatex(&self) -> bool {
@@ -1386,6 +1404,14 @@ impl App {
     }
 
     fn switch_to_tab(&mut self, index: usize) -> Task<Message> {
+        self.switch_to_tab_inner(index, true)
+    }
+
+    fn switch_to_tab_for_jump(&mut self, index: usize) -> Task<Message> {
+        self.switch_to_tab_inner(index, false)
+    }
+
+    fn switch_to_tab_inner(&mut self, index: usize, restore_editor_scroll: bool) -> Task<Message> {
         if self.tabs.is_empty() {
             return Task::none();
         }
@@ -1418,10 +1444,12 @@ impl App {
         let has_pdf = self.tab().last_pdf.is_some();
 
         let mut tasks = vec![
-            scrollable::scroll_to(self.editor_scroll_id.clone(), editor_off),
             self.spawn_word_count_task(),
             self.schedule_auto_spellcheck(150),
         ];
+        if restore_editor_scroll {
+            tasks.push(scrollable::scroll_to(self.editor_scroll_id.clone(), editor_off));
+        }
         if self.show_pdf && has_pdf {
             tasks.push(scrollable::scroll_to(self.pdf_scroll_id.clone(), pdf_off));
             tasks.push(self.request_visible_pdf_pages());
@@ -1548,18 +1576,37 @@ impl App {
 
         if line_top < view_top + ui::EDITOR_PADDING || line_bottom > view_bottom - ui::EDITOR_PADDING
         {
-            let new_y = (line_top - self.editor_viewport_height * 0.30)
-                .max(0.0)
-                .round();
-            self.tab_mut().editor_scroll_offset.y = new_y;
-            self.tab_mut().editor_scroll_offset.x = 0.0;
-            scrollable::scroll_to(
-                self.editor_scroll_id.clone(),
-                scrollable::AbsoluteOffset { x: 0.0, y: new_y },
-            )
+            self.scroll_editor_to_line_centered(line_0based, None)
         } else {
             Task::none()
         }
+    }
+
+    fn scroll_editor_to_line_centered(
+        &mut self,
+        line_0based: usize,
+        exact_vis_row: Option<usize>,
+    ) -> Task<Message> {
+        let line_height =
+            ui::editor_line_height_scaled(self.effective_editor_font_size(), self.line_height_scale);
+        let vis_row = if !self.word_wrap {
+            line_0based
+        } else if let Some(vr) = exact_vis_row.filter(|&vr| vr > line_0based) {
+            vr
+        } else {
+            let wrap_cols = self.current_wrap_columns();
+            ui::visual_row_for_line(&self.tab().doc, line_0based, true, wrap_cols)
+        };
+        let line_top = ui::EDITOR_PADDING + (vis_row as f32) * line_height;
+        let new_y = (line_top - self.editor_viewport_height * 0.30)
+            .max(0.0)
+            .round();
+        self.tab_mut().editor_scroll_offset.y = new_y;
+        self.tab_mut().editor_scroll_offset.x = 0.0;
+        scrollable::scroll_to(
+            self.editor_scroll_id.clone(),
+            scrollable::AbsoluteOffset { x: 0.0, y: new_y },
+        )
     }
 
     fn insert_rendered_pages(&mut self, pages: Vec<RenderedPage>, rendered_width: u32) {
@@ -2228,17 +2275,44 @@ impl App {
                 }
                 Task::none()
             }
+            Message::NewRecipeCustomCmdChanged(cmd) => {
+                self.new_recipe_custom_cmd = cmd;
+                Task::none()
+            }
+            Message::NewRecipeAddCustomStep => {
+                if self.new_recipe_steps.len() >= 8 {
+                    self.status = "Maximum 8 steps per custom recipe".to_string();
+                    return Task::none();
+                }
+                if let Some(step) = RecipeStep::parse_custom_input(&self.new_recipe_custom_cmd) {
+                    let lbl = step.label();
+                    self.new_recipe_steps.push(step);
+                    self.new_recipe_custom_cmd.clear();
+                    self.status = format!("Added step '{lbl}'");
+                } else {
+                    self.status =
+                        "Enter a compiler or executable in PATH (e.g. retex, xetex)".to_string();
+                }
+                Task::none()
+            }
             Message::NewRecipePopStep => {
                 self.new_recipe_steps.pop();
                 Task::none()
             }
             Message::NewRecipeClearSteps => {
                 self.new_recipe_steps.clear();
+                self.new_recipe_custom_cmd.clear();
                 Task::none()
             }
             Message::SaveCustomRecipe => {
                 let name = std::mem::take(&mut self.new_recipe_name);
-                let steps = std::mem::take(&mut self.new_recipe_steps);
+                let mut steps = std::mem::take(&mut self.new_recipe_steps);
+                let pending_cmd = std::mem::take(&mut self.new_recipe_custom_cmd);
+                if steps.is_empty() {
+                    if let Some(step) = RecipeStep::parse_custom_input(&pending_cmd) {
+                        steps.push(step);
+                    }
+                }
                 if self.recipe_config.add_custom_recipe(name, steps).is_some() {
                     recipes::save_recipe_config(&self.recipe_config);
                     let saved_name = self.recipe_config.active_recipe().name;
@@ -2249,7 +2323,8 @@ impl App {
                         self.tab_mut().staged_build = None;
                     }
                 } else {
-                    self.status = "Enter a recipe name and at least one step".to_string();
+                    self.status =
+                        "Enter a recipe name and at least one step or PATH command".to_string();
                 }
                 Task::none()
             }
@@ -2780,7 +2855,7 @@ impl App {
                 if let Some(target_path) = file_path {
                     if let Some(existing_idx) = self.find_tab_by_path(&target_path) {
                         if existing_idx != self.active_tab {
-                            switch_task = self.switch_to_tab(existing_idx);
+                            switch_task = self.switch_to_tab_for_jump(existing_idx);
                         }
                     } else if target_path.is_file() {
                         if let Ok(bytes) = std::fs::read(&target_path) {
@@ -2790,16 +2865,17 @@ impl App {
                             new_tab.doc.load_text(target_path, content);
                             self.tabs.push(new_tab);
                             let new_idx = self.tabs.len() - 1;
-                            switch_task = self.switch_to_tab(new_idx);
+                            switch_task = self.switch_to_tab_for_jump(new_idx);
                         }
                     }
                 }
                 let file_name = self.tab().doc.file_name();
-                self.tab_mut().doc.jump_to_line(target_line);
+                let exact_vis_row = self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
                 self.clear_suggestions();
                 self.status = format!("{file_name} · line {target_line}");
-                let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
+                let scroll_task =
+                    self.scroll_editor_to_line_centered(target_line.saturating_sub(1), Some(exact_vis_row));
                 Task::batch([switch_task, scroll_task])
             }
             Message::OpenFindBar { replace } => {
@@ -2951,11 +3027,11 @@ impl App {
                 };
                 let clamped = line.clamp(1, self.tab().doc.line_count());
                 self.show_goto_bar = false;
-                self.tab_mut().doc.jump_to_line(clamped);
+                let exact_vis_row = self.tab_mut().doc.jump_to_line(clamped);
                 self.tab_mut().sync_highlight_line = Some(clamped.saturating_sub(1));
                 self.clear_suggestions();
                 self.status = format!("Line {clamped}");
-                self.ensure_line_visible(clamped.saturating_sub(1))
+                self.scroll_editor_to_line_centered(clamped.saturating_sub(1), Some(exact_vis_row))
             }
             Message::ToggleComment => {
                 if self.screen != Screen::Editor {
@@ -3279,7 +3355,7 @@ impl App {
 
                 if let Some(existing_idx) = self.find_tab_by_path(&res.file_path) {
                     if existing_idx != self.active_tab {
-                        switch_task = self.switch_to_tab(existing_idx);
+                        switch_task = self.switch_to_tab_for_jump(existing_idx);
                     }
                 } else if res.file_path.exists() {
                     if let Ok(content) = std::fs::read_to_string(&res.file_path) {
@@ -3288,16 +3364,17 @@ impl App {
                         new_tab.doc.load_text(res.file_path.clone(), content);
                         self.tabs.push(new_tab);
                         let new_idx = self.tabs.len() - 1;
-                        switch_task = self.switch_to_tab(new_idx);
+                        switch_task = self.switch_to_tab_for_jump(new_idx);
                     }
                 }
 
                 let file_name = self.tab().doc.file_name();
-                self.tab_mut().doc.jump_to_line(target_line);
+                let exact_vis_row = self.tab_mut().doc.jump_to_line(target_line);
                 self.tab_mut().sync_highlight_line = Some(target_line.saturating_sub(1));
                 self.clear_suggestions();
                 self.status = format!("Source · {file_name}, line {target_line}");
-                let scroll_task = self.ensure_line_visible(target_line.saturating_sub(1));
+                let scroll_task =
+                    self.scroll_editor_to_line_centered(target_line.saturating_sub(1), Some(exact_vis_row));
                 Task::batch([switch_task, scroll_task])
             }
             Message::ReverseSyncResolved(None) => {
@@ -3307,11 +3384,11 @@ impl App {
                 Task::none()
             }
             Message::JumpToLine(line_1based) => {
-                self.tab_mut().doc.jump_to_line(line_1based);
+                let exact_vis_row = self.tab_mut().doc.jump_to_line(line_1based);
                 self.tab_mut().sync_highlight_line = None;
                 self.clear_suggestions();
                 self.status = format!("Line {line_1based}");
-                self.ensure_line_visible(line_1based.saturating_sub(1))
+                self.scroll_editor_to_line_centered(line_1based.saturating_sub(1), Some(exact_vis_row))
             }
             Message::MatchStrokeCompleted(stroke) => {
                 self.match_strokes.push(stroke);
@@ -4256,18 +4333,12 @@ impl App {
                 self.status = format!("Downloading and installing v{}...", upd.version);
                 Task::perform(quality::install_update(upd), Message::UpdateInstalled)
             }
-            Message::UpdateInstalled(Ok(ver)) => {
+            Message::UpdateInstalled(Ok(installed)) => {
                 self.is_updating = false;
                 self.available_update = None;
-                self.update_installed_version = Some(ver.clone());
-                self.status = format!("Update v{ver} installed · click Restart");
-                #[cfg(target_os = "windows")]
-                {
-                    self.save_all_open_files();
-                    instance::cleanup_instance_file();
-                    return iced::exit();
-                }
-                #[cfg(not(target_os = "windows"))]
+                self.update_installed_version = Some(installed.version.clone());
+                self.pending_windows_update = installed.windows_pending;
+                self.status = format!("Update v{} installed · click Restart", installed.version);
                 Task::none()
             }
             Message::UpdateInstalled(Err(err)) => {
@@ -4280,13 +4351,18 @@ impl App {
                     self.tabs.iter().filter_map(|t| t.doc.path.clone()).collect();
                 self.save_all_open_files();
                 instance::cleanup_instance_file();
-                if let Ok(exe) = std::env::current_exe() {
-                    let mut cmd = std::process::Command::new(exe);
-                    compiler::hide_std_console_window(&mut cmd);
-                    cmd.args(&open_paths);
-                    let _ = cmd.spawn();
+                let startup = STARTUP_EXE_PATH.get().map(PathBuf::as_path);
+                match quality::relaunch_after_restart(
+                    startup,
+                    &open_paths,
+                    self.pending_windows_update.as_ref(),
+                ) {
+                    Ok(()) => iced::exit(),
+                    Err(err) => {
+                        self.status = err;
+                        Task::none()
+                    }
                 }
-                iced::exit()
             }
             Message::DismissUpdateBanner => {
                 self.available_update = None;
@@ -4938,5 +5014,71 @@ mod tests {
             app.suggestions.iter().any(|s| s.insert_text == "\\alpha"),
             "TriggerSuggestions should manually open suggestions on \\al"
         );
+    }
+
+    #[test]
+    fn reverse_sync_jumps_to_exact_line_and_scrolls_with_word_wrap() {
+        let mut app = App::default();
+        app.screen = Screen::Editor;
+        app.word_wrap = true;
+        app.editor_viewport_width = 400.0;
+        app.editor_viewport_height = 240.0;
+
+        let mut lines: Vec<String> = (1..=40)
+            .map(|i| format!("Line {i}: {}", "long paragraph text ".repeat(5)))
+            .collect();
+        lines.push("\\begin{equation}".to_string()); // line 41
+        lines.push("  E = mc^2".to_string()); // line 42
+        lines.push("\\end{equation}".to_string()); // line 43
+
+        let p = PathBuf::from("/tmp/rev_jump_test.tex");
+        app.tab_mut().doc.load_text(p.clone(), lines.join("\n"));
+
+        let _ = app.update(Message::ReverseSyncResolved(Some(ReverseSyncResult {
+            file_path: p,
+            line: 42,
+        })));
+
+        assert_eq!(app.tab().doc.content.cursor_position(), (41, 0));
+        assert_eq!(app.tab().sync_highlight_line, Some(41));
+        assert!(
+            app.tab().editor_scroll_offset.y > 0.0,
+            "expected editor scroll offset to jump down to line 42"
+        );
+    }
+
+    #[test]
+    fn ctrl_f_selects_exact_match_and_scrolls_on_large_tabbed_document() {
+        let mut app = App::default();
+        app.screen = Screen::Editor;
+        app.word_wrap = true;
+        app.editor_viewport_width = 420.0;
+        app.editor_viewport_height = 240.0;
+
+        let mut lines: Vec<String> = (1..=350)
+            .map(|i| format!("\t\tSezione {i}: testo con indentazione tab e formule $x_{i}$."))
+            .collect();
+        lines[199] = "\t\tFormulaTarget prima occorrenza: E = mc^2".to_string(); // line 200 (0-based 199)
+        lines[319] = "\t\tFormulaTarget seconda occorrenza: F = ma".to_string(); // line 320 (0-based 319)
+
+        app.tab_mut()
+            .doc
+            .load_text(PathBuf::from("/tmp/mfi_find_test.tex"), lines.join("\n"));
+
+        let _ = app.update(Message::OpenFindBar { replace: false });
+        let _ = app.update(Message::FindQueryChanged("FormulaTarget".to_string()));
+
+        assert_eq!(app.find_matches.len(), 2);
+        assert_eq!(app.tab().doc.content.cursor_position().0, 199);
+        assert_eq!(app.tab().sync_highlight_line, Some(199));
+        assert_eq!(app.tab().doc.content.selection().as_deref(), Some("FormulaTarget"));
+        let y_first = app.tab().editor_scroll_offset.y;
+        assert!(y_first > 0.0);
+
+        let _ = app.update(Message::FindNext);
+        assert_eq!(app.tab().doc.content.cursor_position().0, 319);
+        assert_eq!(app.tab().sync_highlight_line, Some(319));
+        assert_eq!(app.tab().doc.content.selection().as_deref(), Some("FormulaTarget"));
+        assert!(app.tab().editor_scroll_offset.y > y_first);
     }
 }
